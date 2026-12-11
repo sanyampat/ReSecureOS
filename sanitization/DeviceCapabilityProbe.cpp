@@ -1,4 +1,5 @@
 #include "DeviceCapabilityProbe.h"
+#include "../device/MountSnapshot.h"
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -137,22 +138,11 @@ void DeviceCapabilityProbe::probeSysfs(const std::string& devName, DeviceCapabil
 // ---------------------------------------------------------------------------
 
 void DeviceCapabilityProbe::probeMounts(DeviceCapabilities& caps) const {
-    std::ifstream f("/proc/mounts");
-    if (!f.is_open()) return;
-    std::string line;
-    while (std::getline(f, line)) {
-        std::istringstream iss(line);
-        std::string dev, mnt;
-        if (!(iss >> dev >> mnt)) continue;
-        if (dev == caps.devicePath || dev.rfind(caps.devicePath, 0) == 0) {
-            caps.isMounted = true;
-            caps.mountPoints.push_back(mnt);
-            if (mnt == "/" || mnt == "/boot" || mnt == "/boot/efi" ||
-                mnt == "/usr" || mnt == "/etc" || mnt == "/home") {
-                caps.isSystemDisk = true;
-            }
-        }
-    }
+    const auto snapshot = core::drive::inspectMounts(caps.devicePath);
+    caps.isMounted = snapshot.mounted;
+    caps.isSystemDisk = snapshot.system;
+    caps.mountPoints = snapshot.points;
+    caps.mountSnapshotComplete = snapshot.complete;
 }
 
 // ---------------------------------------------------------------------------

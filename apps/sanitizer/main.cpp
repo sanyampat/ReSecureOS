@@ -100,13 +100,13 @@ int main()
 
         std::cout
             << "Mounted: "
-            << (drive.isMounted ? "YES" : "NO")
+            << (drive.isMounted ? "YES" : "Not observed / not cleared")
             << "\n";
 
 
         std::cout
             << "System Disk: "
-            << (drive.isSystemDisk ? "YES" : "NO")
+            << (drive.isSystemDisk ? "YES" : "Not established")
             << "\n";
     }
 

@@ -178,3 +178,12 @@ if(BUILD_TESTING)
     target_link_libraries(acquisition-unit-tests PRIVATE OpenSSL::Crypto)
     add_test(NAME acquisition-unit-tests COMMAND acquisition-unit-tests)
 endif()
+
+if(BUILD_TESTING)
+    add_executable(device-safety-tests
+        tests/device_safety_tests.cpp
+        sanitization/SanitizationEngine.cpp
+        sanitization/DeviceCapabilityProbe.cpp
+    )
+    add_test(NAME device-safety-tests COMMAND device-safety-tests)
+endif()

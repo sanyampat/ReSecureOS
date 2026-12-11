@@ -269,6 +269,7 @@ py::list get_drives()
 
         d["mount_points"] =
             drive.mountPoints;
+        d["mount_snapshot_complete"] = drive.mountSnapshotComplete;
 
         result.append(d);
     }
@@ -374,6 +375,7 @@ py::dict get_drive_info(
 
     d["mount_points"] =
         info.mountPoints;
+    d["mount_snapshot_complete"] = info.mountSnapshotComplete;
 
     d["status"] =
         info.isSystemDisk
@@ -381,7 +383,7 @@ py::dict get_drive_info(
             : (
                 info.isMounted
                     ? "Mounted"
-                    : "Ready"
+                    : "Not cleared for sanitization"
             );
 
     return d;
@@ -448,20 +450,9 @@ py::dict get_sanitization_info(
     d["is_mounted"] =
         caps.isMounted;
 
-    d["can_sanitize"] =
-        !caps.isSystemDisk &&
-        !caps.isMounted;
-
-
-    d["safety_status"] =
-        caps.isSystemDisk
-            ? "BLOCKED (Host OS System Disk)"
-            : (
-                caps.isMounted
-                    ? "WARNING (Device contains mounted partition)"
-                    : "SAFE (Unmounted target)"
-            );
-
+    d["mount_snapshot_complete"] = caps.mountSnapshotComplete;
+    d["can_sanitize"] = false;
+    d["safety_status"] = "BLOCKED (Safety validation pending)";
 
     // --------------------------------------------------------
     // Recommended sanitization method

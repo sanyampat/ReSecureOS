@@ -208,7 +208,7 @@ class SIHSanitizerExplorer(tk.Tk):
                     mnt_short = mounts[0] if mounts else "mounted"
                     safety_str = f"⚠️ Mounted ({mnt_short})"
                 else:
-                    safety_str = "✅ SAFE (Unmounted)"
+                    safety_str = "BLOCKED (Safety hold)"
 
                 self.drive_table.insert("", "end", values=(
                     dev,
@@ -283,26 +283,9 @@ class SIHSanitizerExplorer(tk.Tk):
         target_model = vals[1]
         safety_status = vals[6]
 
-        # 1. CRITICAL SAFETY CHECK: System Disk Protection
-        if "SYSTEM" in safety_status:
-            messagebox.showerror(
-                "CRITICAL SAFETY BLOCK",
-                f"Target {target_path} is an ACTIVE HOST SYSTEM DISK.\n\n"
-                f"Sanitization is strictly blocked by SIH SanitizerOS safety policy "
-                f"to prevent destructive operating system erasure.",
-                icon="error"
-            )
-            self.append_log(f"🛑 [SAFETY BLOCK] Sanitization aborted: {target_path} is a protected system disk.")
-            return
-
-        if "Mounted" in safety_status:
-            messagebox.showwarning(
-                "MOUNTED PARTITION WARNING",
-                f"Target {target_path} contains active mounted partitions.\n\n"
-                f"Please unmount all partitions before attempting sanitization to avoid file system corruption.",
-                icon="warning"
-            )
-            self.append_log(f"⚠️ [SAFETY BLOCK] Sanitization aborted: {target_path} has active mounts.")
+        # Destructive operations are paused until the core safety review is complete.
+        if safety_status != "Approved for sanitization":
+            messagebox.showerror("Safety hold", "Sanitization is disabled pending device-safety validation.")
             return
 
         # 2. Confirmation Dialog

@@ -1,3 +1,5 @@
+> **Stage 2 safety hold:** Sanitization through the rebuilt engine is deliberately disabled. Mount inspection is diagnostic and limited to the current mount namespace; it does not establish exclusive device ownership, active swap/holder status or controller command scope. Do not run old packaged binaries or invoke low-level sanitizer classes directly. Rebuild from source before using inspection or acquisition. Physical-device operations and compliance are not validated.
+
 <p align="center">
   <img src="assets/banner/resecureos-banner.svg" alt="ReSecureOS" width="100%">
 </p>
