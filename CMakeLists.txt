@@ -11,7 +11,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 include(CTest)
 option(RESECURE_TESTS_ONLY "Build regression tests without applications or GUI" OFF)
-option(RESECURE_CARVING_TESTS "Include native Sleuth Kit carving regression tests" ON)
+option(RESECURE_CARVING_TESTS "Include raw-image carving regression tests" ON)
 option(RESECURE_PYTHON "Build the Python extension" ON)
 option(RESECURE_FLTK "Build the optional FLTK UI when available" ON)
 option(RESECURE_TEST_SANITIZERS "Enable ASan and UBSan for regression tests" OFF)
@@ -22,18 +22,6 @@ if(RESECURE_TESTS_ONLY AND NOT BUILD_TESTING)
 endif()
 
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
-if(NOT RESECURE_TESTS_ONLY OR (BUILD_TESTING AND RESECURE_CARVING_TESTS))
-    find_library(TSK_LIBRARY NAMES tsk)
-    find_path(TSK_INCLUDE_DIR NAMES tsk/libtsk.h)
-    if(NOT TSK_LIBRARY OR NOT TSK_INCLUDE_DIR)
-        message(FATAL_ERROR "Sleuth Kit library and headers required. Install sleuthkit (Arch) or libtsk-dev (Debian/Ubuntu). For a partial test-only build use -DRESECURE_TESTS_ONLY=ON -DRESECURE_CARVING_TESTS=OFF.")
-    endif()
-    add_library(tsk::tsk UNKNOWN IMPORTED)
-    set_target_properties(tsk::tsk PROPERTIES
-        IMPORTED_LOCATION "${TSK_LIBRARY}"
-        INTERFACE_INCLUDE_DIRECTORIES "${TSK_INCLUDE_DIR}")
-endif()
-
 if(NOT RESECURE_TESTS_ONLY)
     find_package(Threads REQUIRED)
     add_library(sih_core STATIC
@@ -56,7 +44,7 @@ if(NOT RESECURE_TESTS_ONLY)
     set_target_properties(sih_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_include_directories(sih_core PUBLIC
         "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/device")
-    target_link_libraries(sih_core PUBLIC OpenSSL::Crypto tsk::tsk Threads::Threads)
+    target_link_libraries(sih_core PUBLIC OpenSSL::Crypto Threads::Threads)
 
     foreach(app IN ITEMS device-test acquisition-test sanitizer recovery-test)
         add_executable(${app} apps/${app}/main.cpp)
@@ -143,7 +131,6 @@ if(BUILD_TESTING)
     if(RESECURE_CARVING_TESTS)
         add_regression_test(carving-tests tests/carving_tests.cpp
             recovery/FileCarver.cpp recovery/FileValidator.cpp recovery/ConfidenceScorer.cpp)
-        target_link_libraries(carving-tests PRIVATE tsk::tsk)
     else()
         message(STATUS "Carving regression tests explicitly disabled; suite is incomplete")
     endif()

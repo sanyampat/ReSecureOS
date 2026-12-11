@@ -1,8 +1,6 @@
 #include "FileValidator.h"
 
 #include <cstdint>
-#include <memory>
-#include <sys/stat.h>
 
 namespace core::recovery {
 namespace {
@@ -23,37 +21,34 @@ void FileValidator::validate(RecoveredFile& candidate, const std::string& imageP
         candidate.validationState = ValidationState::CORRUPT;
         return;
     }
-    struct stat info{};
-    if (stat(imagePath.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) return;
-    std::unique_ptr<TSK_IMG_INFO, decltype(&tsk_img_close)> img(
-        tsk_img_open_sing(imagePath.c_str(), TSK_IMG_TYPE_RAW, 0), &tsk_img_close);
-    if (!img || img->size <= 0) return;
-    if (candidate.offsetEnd > static_cast<uint64_t>(img->size)) {
+    RawImageReader img(imagePath);
+    if (!img || img.size() == 0) return;
+    if (candidate.offsetEnd > img.size()) {
         candidate.validationState = ValidationState::CORRUPT;
         return;
     }
     switch (candidate.fileType) {
-        case FileType::JPEG: candidate.validationState = validateJpeg(img.get(), candidate.offsetStart, candidate.offsetEnd); break;
-        case FileType::PDF: candidate.validationState = validatePdf(img.get(), candidate.offsetStart, candidate.offsetEnd); break;
-        case FileType::ZIP: candidate.validationState = validateZip(candidate, img.get()); break;
+        case FileType::JPEG: candidate.validationState = validateJpeg(&img, candidate.offsetStart, candidate.offsetEnd); break;
+        case FileType::PDF: candidate.validationState = validatePdf(&img, candidate.offsetStart, candidate.offsetEnd); break;
+        case FileType::ZIP: candidate.validationState = validateZip(candidate, &img); break;
         default: break;
     }
 }
 
-std::string FileValidator::readRange(TSK_IMG_INFO* img, uint64_t start, uint64_t length) const {
-    if (!img || img->size < 0 || start > static_cast<uint64_t>(img->size) ||
-        length > static_cast<uint64_t>(img->size)-start || length > 65536) return {};
+std::string FileValidator::readRange(const RawImageReader* img, uint64_t start, uint64_t length) const {
+    if (!img || start > img->size() ||
+        length > img->size()-start || length > 65536) return {};
     std::string result(static_cast<size_t>(length), '\0');
     size_t done = 0;
     while (done < result.size()) {
-        const auto got = tsk_img_read(img, start+done, result.data()+done, result.size()-done);
+        const auto got = img->read(start+done, result.data()+done, result.size()-done);
         if (got <= 0 || static_cast<uint64_t>(got) > result.size()-done) return {};
         done += static_cast<size_t>(got);
     }
     return result;
 }
 
-ValidationState FileValidator::validateJpeg(TSK_IMG_INFO* img, uint64_t start, uint64_t end) const {
+ValidationState FileValidator::validateJpeg(const RawImageReader* img, uint64_t start, uint64_t end) const {
     if (end-start < 5) return ValidationState::CORRUPT;
     const auto header = readRange(img, start, 3);
     const auto footer = readRange(img, end-2, 2);
@@ -64,7 +59,7 @@ ValidationState FileValidator::validateJpeg(TSK_IMG_INFO* img, uint64_t start, u
     return ValidationState::PARTIAL;
 }
 
-ValidationState FileValidator::validatePdf(TSK_IMG_INFO* img, uint64_t start, uint64_t end) const {
+ValidationState FileValidator::validatePdf(const RawImageReader* img, uint64_t start, uint64_t end) const {
     if (end-start < 13) return ValidationState::CORRUPT;
     const auto header = readRange(img, start, 8);
     const auto footer = readRange(img, end-5, 5);
@@ -76,7 +71,7 @@ ValidationState FileValidator::validatePdf(TSK_IMG_INFO* img, uint64_t start, ui
     return ValidationState::PARTIAL;
 }
 
-ValidationState FileValidator::validateZip(RecoveredFile& candidate, TSK_IMG_INFO* img) const {
+ValidationState FileValidator::validateZip(RecoveredFile& candidate, const RawImageReader* img) const {
     constexpr uint64_t eocdSize = 22;
     const auto start = candidate.offsetStart;
     if (candidate.size() < 30+eocdSize) return ValidationState::CORRUPT;
@@ -87,7 +82,7 @@ ValidationState FileValidator::validateZip(RecoveredFile& candidate, TSK_IMG_INF
     if (local.compare(0,4,"PK\x03\x04")!=0 || eocd.compare(0,4,"PK\x05\x06")!=0)
         return ValidationState::CORRUPT;
     const uint64_t comment = le(eocd,20,2);
-    if (comment > static_cast<uint64_t>(img->size)-candidate.offsetEnd)
+    if (comment > img->size()-candidate.offsetEnd)
         return ValidationState::CORRUPT;
     const uint64_t cdSize=le(eocd,12,4), cdOffset=le(eocd,16,4);
     const uint64_t entries=le(eocd,10,2);

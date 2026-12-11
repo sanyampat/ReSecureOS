@@ -1,7 +1,7 @@
 #pragma once
 
 #include "RecoveredFile.h"
-#include <tsk/libtsk.h>
+#include "RawImageReader.h"
 
 #include <string>
 
@@ -16,7 +16,7 @@ namespace core::recovery {
 // distinction — worth citing as prior art for the *general idea*, not precedent
 // for this specific weighted mechanism.
 //
-// Uses Sleuthkit's optimized I/O for faster entropy sampling.
+// Uses bounded raw-image I/O for faster entropy sampling.
 class ConfidenceScorer {
 public:
     ConfidenceScorer();
@@ -33,7 +33,7 @@ private:
     // Shannon entropy (bits/byte, range 0-8) over a sampled subset of the
     // candidate's bytes, capped at kMaxEntropySampleBytes — sufficient per the
     // spec's performance target; no need for a full-file pass on large candidates.
-    double sampledEntropy(TSK_IMG_INFO* imgInfo, uint64_t start, 
+    double sampledEntropy(const RawImageReader* imgInfo, uint64_t start,
                           uint64_t end) const;
 };
 

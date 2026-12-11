@@ -2,9 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
-#include <memory>
 #include <string_view>
-#include <sys/stat.h>
 #include <utility>
 
 namespace core::recovery {
@@ -39,12 +37,12 @@ bool scanMarkers(uint64_t start, uint64_t end, size_t blockSize,
     return true;
 }
 
-uint64_t findEnd(TSK_IMG_INFO* img, uint64_t start, uint64_t end,
+uint64_t findEnd(const RawImageReader* img, uint64_t start, uint64_t end,
                  size_t blockSize, std::string_view marker, size_t recordSize) {
     uint64_t found = 0;
     scanMarkers(start, end, blockSize, {marker},
         [img](uint64_t pos, char* data, size_t size) {
-            return tsk_img_read(img, pos, data, size);
+            return img->read(pos, data, size);
         }, [&](size_t, uint64_t pos) {
             if (recordSize > end-pos) return false;
             found = pos + recordSize;
@@ -63,24 +61,21 @@ FileCarver::~FileCarver() = default;
 
 std::vector<RecoveredFile> FileCarver::scan(const std::string& imagePath) const {
     std::vector<RecoveredFile> candidates;
-    struct stat info{};
-    if (stat(imagePath.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) return candidates;
-    std::unique_ptr<TSK_IMG_INFO, decltype(&tsk_img_close)> img(
-        tsk_img_open_sing(imagePath.c_str(), TSK_IMG_TYPE_RAW, 0), &tsk_img_close);
-    if (!img || img->size <= 0) return candidates;
-    const auto imageSize = static_cast<uint64_t>(img->size);
+    RawImageReader img(imagePath);
+    if (!img || img.size() == 0) return candidates;
+    const auto imageSize = img.size();
     std::vector<std::string_view> markers;
     for (const auto& sig : signatures_) markers.emplace_back(sig.magicBytes);
     const bool complete = scanMarkers(0, imageSize, kReadBufferSize, markers,
         [&](uint64_t pos, char* data, size_t size) {
-            return tsk_img_read(img.get(), pos, data, size);
+            return img.read(pos, data, size);
         }, [&](size_t index, uint64_t start) {
             const auto type = signatures_[index].fileType;
             uint64_t end = 0;
             switch (type) {
-                case FileType::JPEG: end = findJpegEnd(img.get(), start, imageSize); break;
-                case FileType::PDF: end = findPdfEnd(img.get(), start, imageSize); break;
-                case FileType::ZIP: end = findZipEnd(img.get(), start, imageSize); break;
+                case FileType::JPEG: end = findJpegEnd(&img, start, imageSize); break;
+                case FileType::PDF: end = findPdfEnd(&img, start, imageSize); break;
+                case FileType::ZIP: end = findZipEnd(&img, start, imageSize); break;
                 default: break;
             }
             if (end > start) {
@@ -99,15 +94,15 @@ std::vector<RecoveredFile> FileCarver::scan(const std::string& imagePath) const 
     return candidates;
 }
 
-uint64_t FileCarver::findJpegEnd(TSK_IMG_INFO* img, uint64_t start, uint64_t size) const {
+uint64_t FileCarver::findJpegEnd(const RawImageReader* img, uint64_t start, uint64_t size) const {
     return findEnd(img, start+3, start+std::min(kMaxCandidateSize,size-start),
                    kReadBufferSize, "\xFF\xD9", 2);
 }
-uint64_t FileCarver::findPdfEnd(TSK_IMG_INFO* img, uint64_t start, uint64_t size) const {
+uint64_t FileCarver::findPdfEnd(const RawImageReader* img, uint64_t start, uint64_t size) const {
     return findEnd(img, start+5, start+std::min(kMaxCandidateSize,size-start),
                    kReadBufferSize, "%%EOF", 5);
 }
-uint64_t FileCarver::findZipEnd(TSK_IMG_INFO* img, uint64_t start, uint64_t size) const {
+uint64_t FileCarver::findZipEnd(const RawImageReader* img, uint64_t start, uint64_t size) const {
     return findEnd(img, start+4, start+std::min(kMaxCandidateSize,size-start),
                    kReadBufferSize, "PK\x05\x06", 22);
 }

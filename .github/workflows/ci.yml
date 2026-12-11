@@ -20,7 +20,7 @@ jobs:
       - name: Install native dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++ cmake ninja-build libssl-dev libtsk-dev python3-dev pybind11-dev
+          sudo apt-get install -y g++ cmake ninja-build libssl-dev python3-dev pybind11-dev
       - name: Configure
         run: cmake -S . -B build-ci -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPython_EXECUTABLE=/usr/bin/python3 -DRESECURE_FLTK=OFF
       - name: Build applications, bindings and tests
@@ -38,7 +38,7 @@ jobs:
       - name: Install test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build libssl-dev libtsk-dev
+          sudo apt-get install -y clang cmake ninja-build libssl-dev
       - name: Configure
         run: cmake -S . -B build-sanitized -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DRESECURE_TESTS_ONLY=ON -DRESECURE_TEST_SANITIZERS=ON
       - name: Build regression tests

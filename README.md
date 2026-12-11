@@ -593,7 +593,7 @@ ReSecureOS/
 | **SCSI SG_IO**       | SCSI/ATA passthrough                |
 | **libblkid**         | Block-device/filesystem information |
 | **libudev**          | Device discovery                    |
-| **The Sleuth Kit**   | Filesystem/forensic functionality   |
+| **POSIX pread**      | Bounded raw-image recovery reads    |
 
 ---
 
@@ -619,8 +619,7 @@ sudo apt install \
     libssl-dev \
     libblkid-dev \
     libudev-dev \
-    pkg-config \
-    libtsk-dev
+    pkg-config
 ```
 
 For the lightweight graphical environment:
@@ -648,7 +647,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure --no-tests=error
 ```
 
-On Arch Linux, install dependencies with `sudo pacman -S --needed base-devel cmake openssl sleuthkit python pybind11 tk`.
+On Arch Linux, install dependencies with `sudo pacman -S --needed base-devel cmake openssl python pybind11 tk`.
 Install `fltk` separately for the optional native GUI. On Debian/Ubuntu,
 use the packages listed above. Set `-DRESECURE_PYTHON=OFF` or
 `-DRESECURE_FLTK=OFF` to skip the corresponding GUI component.
@@ -669,8 +668,11 @@ All regression tests use synthetic inputs and do not require root or physical
 storage access. The full build also registers a Python extension import check,
 which does not launch the GUI or perform device operations.
 
-Without Sleuth Kit, add `-DRESECURE_CARVING_TESTS=OFF` to a test-only
-configuration. This runs only three suites and is not full validation.
+Raw-image carving uses read-only POSIX I/O; Sleuth Kit is not required.
+Virtual-disk containers, split images and filesystem-aware recovery are not
+supported. Symbolic-link image paths are rejected. The CI runner previously
+reported allocation/deallocation mismatch during libtsk shutdown; removing
+the unused dependency avoids its lifecycle while keeping all sanitizers enabled.
 
 GitHub Actions builds the native CLI and Python extension with GCC and runs
 regression tests with both GCC and Clang (the latter with ASan/UBSan).

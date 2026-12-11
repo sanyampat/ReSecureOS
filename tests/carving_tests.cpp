@@ -75,5 +75,15 @@ int main() { try {
     check(c.confidence==ConfidenceLevel::UNVERIFIED,"unverified candidate cannot gain confidence");
     check(carver.scan(temp.dir.string()).empty(),"nonregular input refused");
     p=temp.write("nothing"); check(carver.scan(p).empty(),"no markers yields no candidates");
+    p=temp.write("abcdef"); RawImageReader raw(p); char data[8]{};
+    check(raw && raw.size()==6,"raw reader records regular file size");
+    check(raw.read(4,data,sizeof data)==2 && std::string(data,2)=="ef","raw reader bounds reads at EOF");
+    check(raw.read(0,data,3)==3 && std::string(data,3)=="abc","raw reader uses independent positional reads");
+    check(raw.read(6,data,1)==0 && raw.read(7,data,1)==-1,"raw reader distinguishes EOF and invalid offset");
+    auto link=temp.dir/"link.img"; std::filesystem::create_symlink(p,link);
+    check(!RawImageReader(link.string()) && carver.scan(link.string()).empty(),"raw reader refuses symlink input");
+    auto fifo=temp.dir/"pipe";
+    check(::mkfifo(fifo.c_str(),0600)==0 && !RawImageReader(fifo.string()),"raw reader refuses FIFO without blocking");
+
     return 0;
 } catch(const std::exception& e) { std::cerr<<"FAIL "<<e.what()<<'\n'; return 1; } }
