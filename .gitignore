@@ -1,1 +1,22 @@
-build
+# Generated build products
+/build/
+/build-*/
+/CMakeFiles/
+/CMakeCache.txt
+/compile_commands.json
+*.o
+*.a
+*.so
+*.so.*
+/apps/device-test/device-test
+
+# Python and local tooling
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+!.env.example
+
+# Local case data; never publish acquired evidence
+/CASE_DATA/

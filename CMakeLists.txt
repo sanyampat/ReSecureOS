@@ -166,3 +166,15 @@ set_target_properties(cpp_sanitizer PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY
     ${CMAKE_SOURCE_DIR}/UI
 )
+
+# Non-destructive regression tests. Do not register interactive hardware apps.
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(acquisition-unit-tests
+        tests/acquisition_tests.cpp
+        acquisition/HashEngine.cpp
+        acquisition/DiskImager.cpp
+    )
+    target_link_libraries(acquisition-unit-tests PRIVATE OpenSSL::Crypto)
+    add_test(NAME acquisition-unit-tests COMMAND acquisition-unit-tests)
+endif()
