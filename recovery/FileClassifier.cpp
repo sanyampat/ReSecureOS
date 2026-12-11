@@ -5,7 +5,12 @@
 #include <chrono>
 #include <ctime>
 #include <filesystem>
-#include <fstream>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utility>
+#include <exception>
 #include <iomanip>
 #include <sstream>
 #include <vector>
@@ -16,6 +21,35 @@ namespace {
 // 1 MB chunks, matching DiskImager's buffer-sizing convention elsewhere
 // in the project — streamed copy, never the whole candidate in RAM.
 constexpr size_t kStreamChunkSize = 1ULL * 1024 * 1024;
+
+class UniqueFd {
+public:
+    explicit UniqueFd(int fd) : fd_(fd) {}
+    ~UniqueFd() { if (fd_ >= 0) close(fd_); }
+    UniqueFd(const UniqueFd&) = delete;
+    UniqueFd& operator=(const UniqueFd&) = delete;
+    int get() const { return fd_; }
+    bool closeChecked() {
+        const int fd = fd_;
+        fd_ = -1;
+        return close(fd) == 0;
+    }
+private:
+    int fd_;
+};
+
+// Remove only a file created by this operation on failure. The directory
+// must be caller-controlled, not concurrently modified by untrusted users.
+class PendingOutput {
+public:
+    PendingOutput(int dir, const std::string& name) : dir_(dir), name_(name) {}
+    ~PendingOutput() { if (!committed_) unlinkat(dir_, name_.c_str(), 0); }
+    void commit() { committed_ = true; }
+private:
+    int dir_;
+    const std::string& name_;
+    bool committed_ = false;
+};
 } // namespace
 
 FileClassifier::FileClassifier(std::string outputRoot) : outputRoot_(std::move(outputRoot)) {}
@@ -41,82 +75,79 @@ std::string FileClassifier::extensionFor(FileType type) {
 }
 
 bool FileClassifier::classify(RecoveredFile& candidate, const std::string& imagePath) const {
+    candidate.outputPath.clear();
+    candidate.sha256.clear();
+    candidate.timestampUtc.clear();
     candidate.category = categoryFor(candidate.fileType);
-    candidate.timestampUtc = currentTimestampUtc();
 
-    // Per the spec's recommendation: write everything scored LOW or
-    // above; log but don't write UNVERIFIED/discarded candidates, so
-    // CASE_DATA doesn't fill up with carved-over garbage.
-    if (candidate.confidence == ConfidenceLevel::UNVERIFIED || candidate.offsetEnd <= candidate.offsetStart) {
-        candidate.outputPath.clear();
+    if (candidate.category == FileCategory::Unknown ||
+        (candidate.validationState != ValidationState::VALID &&
+         candidate.validationState != ValidationState::PARTIAL) ||
+        candidate.confidence == ConfidenceLevel::UNVERIFIED ||
+        candidate.offsetEnd <= candidate.offsetStart ||
+        (!candidate.sourceImagePath.empty() && candidate.sourceImagePath != imagePath)) {
         return false;
     }
 
-    const std::string categoryDir = outputRoot_ + "/" + toString(candidate.category);
-    std::error_code ec;
-    std::filesystem::create_directories(categoryDir, ec);
-    if (ec) {
-        candidate.outputPath.clear();
-        return false;
-    }
-
-    std::ostringstream nameStream;
-    nameStream << categoryDir << "/recovered_" << candidate.offsetStart << extensionFor(candidate.fileType);
-    const std::string outPath = nameStream.str();
-
-    std::ifstream src(imagePath, std::ios::binary);
-    std::ofstream dst(outPath, std::ios::binary);
-    if (!src || !dst) {
-        candidate.outputPath.clear();
-        return false;
-    }
-
-    src.seekg(static_cast<std::streamoff>(candidate.offsetStart), std::ios::beg);
-    uint64_t remaining = candidate.offsetEnd - candidate.offsetStart;
-    std::vector<char> buf(kStreamChunkSize);
-
-    while (remaining > 0) {
-        const auto chunk = static_cast<std::streamsize>(std::min<uint64_t>(remaining, buf.size()));
-        src.read(buf.data(), chunk);
-        const std::streamsize got = src.gcount();
-        if (got <= 0) break;
-        dst.write(buf.data(), got);
-        remaining -= static_cast<uint64_t>(got);
-    }
-    dst.close();
-
-    if (remaining > 0) {
-        // Short read from the image — don't leave a silently-truncated
-        // file behind with no record of the problem.
-        std::filesystem::remove(outPath, ec);
-        candidate.outputPath.clear();
-        return false;
-    }
-
-    candidate.outputPath = outPath;
-    candidate.sha256 = computeSha256(outPath);
-    return true;
-}
-
-std::string FileClassifier::computeSha256(const std::string& path) const {
-    // Reuses the project's existing streaming HashEngine (acquisition/)
-    // rather than a second hashing implementation — same one DiskImager
-    // hashes-as-it-streams with.
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return "";
-
-    core::acquisition::HashEngine hasher;
-    std::vector<char> buf(kStreamChunkSize);
-
-    while (in) {
-        in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
-        const std::streamsize got = in.gcount();
-        if (got > 0) {
-            hasher.update(buf.data(), static_cast<size_t>(got));
+    try {
+        // Only regular raw image files are supported by this extraction path.
+        UniqueFd src(open(imagePath.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW));
+        struct stat st{};
+        if (src.get() < 0 || fstat(src.get(), &st) != 0 ||
+            !S_ISREG(st.st_mode) || st.st_size < 0 ||
+            candidate.offsetEnd > static_cast<uint64_t>(st.st_size)) {
+            return false;
         }
-    }
 
-    return hasher.finalize();
+        std::error_code ec;
+        std::filesystem::create_directories(outputRoot_, ec);
+        if (ec) return false;
+        UniqueFd root(open(outputRoot_.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+        if (root.get() < 0) return false;
+        const std::string category = toString(candidate.category);
+        if (mkdirat(root.get(), category.c_str(), 0700) != 0 && errno != EEXIST) return false;
+        UniqueFd dir(openat(root.get(), category.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+        if (dir.get() < 0) return false;
+        const std::string name = "recovered_" + std::to_string(candidate.offsetStart) + extensionFor(candidate.fileType);
+        const std::string outputPath = (std::filesystem::path(outputRoot_) / category / name).string();
+        core::acquisition::HashEngine hasher;
+        std::vector<char> buf(kStreamChunkSize);
+
+        // O_EXCL protects existing files, hard links and symlinks atomically.
+        UniqueFd dst(openat(dir.get(), name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600));
+        if (dst.get() < 0) return false;
+        PendingOutput pending(dir.get(), name);
+        uint64_t pos = candidate.offsetStart;
+        while (pos < candidate.offsetEnd) {
+            const size_t wanted = std::min<uint64_t>(buf.size(), candidate.offsetEnd - pos);
+            ssize_t got;
+            do { got = pread(src.get(), buf.data(), wanted, static_cast<off_t>(pos)); }
+            while (got < 0 && errno == EINTR);
+            if (got <= 0) return false;
+            size_t written = 0;
+            while (written < static_cast<size_t>(got)) {
+                ssize_t n;
+                do { n = write(dst.get(), buf.data() + written, static_cast<size_t>(got) - written); }
+                while (n < 0 && errno == EINTR);
+                if (n <= 0) return false;
+                written += static_cast<size_t>(n);
+            }
+            if (!hasher.update(buf.data(), static_cast<size_t>(got))) return false;
+            pos += static_cast<uint64_t>(got);
+        }
+        const std::string digest = hasher.finalize();
+        if (digest.size() != 64 || fsync(dst.get()) != 0 || !dst.closeChecked()) return false;
+        candidate.outputPath = outputPath;
+        candidate.sha256 = digest;
+        candidate.timestampUtc = currentTimestampUtc();
+        pending.commit();
+        return true;
+    } catch (const std::exception&) {
+        candidate.outputPath.clear();
+        candidate.sha256.clear();
+        candidate.timestampUtc.clear();
+        return false;
+    }
 }
 
 std::string FileClassifier::currentTimestampUtc() {

@@ -187,3 +187,13 @@ if(BUILD_TESTING)
     )
     add_test(NAME device-safety-tests COMMAND device-safety-tests)
 endif()
+
+if(BUILD_TESTING)
+    add_executable(recovery-output-tests
+        tests/recovery_output_tests.cpp
+        recovery/FileClassifier.cpp
+        acquisition/HashEngine.cpp
+    )
+    target_link_libraries(recovery-output-tests PRIVATE OpenSSL::Crypto)
+    add_test(NAME recovery-output-tests COMMAND recovery-output-tests)
+endif()
