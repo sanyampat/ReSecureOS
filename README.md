@@ -1047,3 +1047,31 @@ verification, ZIP64, split archives, fragmented files and incremental PDF
 updates are not supported by this validation stage. An incomplete outer scan
 returns no candidates; the current API cannot distinguish read failure from
 an image with no signatures. Use regular raw image files only.
+
+### Synthetic performance benchmarks
+
+Build an optimized, opt-in benchmark without GUI or Sleuth Kit dependencies:
+
+```sh
+cmake -S . -B build-bench -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DRESECURE_TESTS_ONLY=ON -DRESECURE_CARVING_TESTS=OFF \
+  -DRESECURE_BENCHMARKS=ON
+cmake --build build-bench --target acquisition-benchmark
+./build-bench/acquisition-benchmark > benchmark-results.csv
+```
+
+The benchmark generates private temporary regular files (16 and 64 MiB), runs
+one excluded warm-up and five measured repetitions at each size, and validates
+output length and SHA-256 by rereading each generated image outside the timed
+region. It reports wall-clock seconds and MiB/s for in-memory hashing (a reused
+1 MiB buffer) and regular-file acquisition (including output synchronization).
+Peak process RSS in KiB is printed to stderr. Allow at least 130 MiB of free
+temporary storage; set `TMPDIR` to a trusted writable directory on the filesystem
+you want to measure. No physical devices or root permissions are used.
+
+Report median throughput per workload and size along with raw CSV, compiler,
+OpenSSL version, CPU, filesystem and build configuration. Cached reads and
+filesystem/device buffering can affect results; these are not cold-cache disk,
+raw-device, forensic validation or low-latency trading benchmarks. RSS is a
+whole-process peak, not a per-operation measurement. Do not compare runs on
+different configurations as if they were controlled performance experiments.
