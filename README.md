@@ -4,11 +4,15 @@
 
 Linux storage inspection, raw-image acquisition and file recovery research prototype. A modular C++17 core exposes native CLI tools and a Python/Tkinter interface through pybind11.
 
-[![Linux CI](https://github.com/sanyampat/ReSecureOS/actions/workflows/ci.yml/badge.svg?branch=engineering-hardening)](https://github.com/sanyampat/ReSecureOS/actions/workflows/ci.yml)
+[![Linux CI](https://github.com/sanyampat/ReSecureOS/actions/workflows/ci.yml/badge.svg)](https://github.com/sanyampat/ReSecureOS/actions/workflows/ci.yml)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
 
 > **Research prototype, not a certified forensic or sanitization tool.** Sanitization execution is deliberately disabled in the hardened engine. Do not use legacy binaries or backend implementations to erase physical devices.
+
+## Releases
+
+See [releases](https://github.com/sanyampat/ReSecureOS/releases) and the [changelog](CHANGELOG.md). Research previews are intended for evaluation with synthetic inputs, not production or destructive use. For a reproducible build, check out the desired release tag before configuring CMake.
 
 ## Capabilities
 
@@ -59,7 +63,6 @@ sudo apt install build-essential git cmake ninja-build libssl-dev python3-dev py
 ```sh
 git clone https://github.com/sanyampat/ReSecureOS.git
 cd ReSecureOS
-git switch engineering-hardening  # while the hardening work is on this branch
 cmake -S . -B build-native -G Ninja -DCMAKE_BUILD_TYPE=Debug -DRESECURE_FLTK=OFF
 cmake --build build-native --parallel 4
 ctest --test-dir build-native --output-on-failure --no-tests=error
