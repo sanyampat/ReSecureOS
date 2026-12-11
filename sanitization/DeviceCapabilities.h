@@ -36,6 +36,7 @@ struct DeviceCapabilities {
     bool isMounted    = false;
     bool isSystemDisk = false;
     std::vector<std::string> mountPoints;
+    bool mountSnapshotComplete = false; // local namespace only; not proof of safety
 
     // -----------------------------------------------------------------
     // NVMe Hardware Commands (from Identify Controller + SANICAP)

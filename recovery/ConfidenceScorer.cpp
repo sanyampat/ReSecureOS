@@ -24,20 +24,15 @@ ConfidenceScorer::~ConfidenceScorer() = default;
 void ConfidenceScorer::score(RecoveredFile& candidate,
                              const std::string& imagePath) const {
     // A CORRUPT candidate has already failed structural validation.
-    if (candidate.validationState == ValidationState::CORRUPT) {
+    if (candidate.validationState == ValidationState::CORRUPT ||
+        candidate.validationState == ValidationState::UNVERIFIED ||
+        candidate.sourceImagePath != imagePath || candidate.offsetEnd <= candidate.offsetStart) {
         candidate.confidence = ConfidenceLevel::UNVERIFIED;
         return;
     }
 
-    // Open the normal disk-image file using TSK image-type detection.
-    // TSK_IMG_TYPE_EXTERNAL is not appropriate for a normal image path.
-    TSK_IMG_INFO* imgInfo = tsk_img_open_sing(
-        imagePath.c_str(),
-        TSK_IMG_TYPE_DETECT,
-        0
-    );
-
-    if (!imgInfo) {
+    RawImageReader image(imagePath);
+    if (!image || image.size() == 0 || candidate.offsetEnd > image.size()) {
         candidate.confidence = ConfidenceLevel::UNVERIFIED;
         return;
     }
@@ -61,7 +56,7 @@ void ConfidenceScorer::score(RecoveredFile& candidate,
 
     // Entropy check.
     const double entropy = sampledEntropy(
-        imgInfo,
+        &image,
         candidate.offsetStart,
         candidate.offsetEnd
     );
@@ -70,9 +65,9 @@ void ConfidenceScorer::score(RecoveredFile& candidate,
         points += 1;
     }
 
-    tsk_img_close(imgInfo);
-
-    if (points >= kMaxPoints) {
+    if (candidate.validationState == ValidationState::PARTIAL) {
+        candidate.confidence = ConfidenceLevel::LOW;
+    } else if (points >= kMaxPoints) {
         candidate.confidence = ConfidenceLevel::HIGH;
     } else if (points == kMaxPoints - 1) {
         candidate.confidence = ConfidenceLevel::MEDIUM;
@@ -83,7 +78,7 @@ void ConfidenceScorer::score(RecoveredFile& candidate,
     }
 }
 
-double ConfidenceScorer::sampledEntropy(TSK_IMG_INFO* imgInfo,
+double ConfidenceScorer::sampledEntropy(const RawImageReader* imgInfo,
                                         uint64_t start,
                                         uint64_t end) const {
     if (end <= start || !imgInfo) {
@@ -95,8 +90,7 @@ double ConfidenceScorer::sampledEntropy(TSK_IMG_INFO* imgInfo,
 
     std::vector<char> buf(static_cast<size_t>(length));
 
-    ssize_t got = tsk_img_read(
-        imgInfo,
+    ssize_t got = imgInfo->read(
         start,
         buf.data(),
         static_cast<size_t>(length)

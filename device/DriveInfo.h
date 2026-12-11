@@ -39,6 +39,7 @@ struct DriveInfo {
     bool isMounted = false;
     bool isSystemDisk = false;
     std::vector<std::string> mountPoints;
+    bool mountSnapshotComplete = false; // local namespace only; not proof of safety
 
     // --------------------------------------------------------
     // Bus type

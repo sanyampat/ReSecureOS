@@ -1,1045 +1,138 @@
-<p align="center">
-  <img src="assets/banner/resecureos-banner.svg" alt="ReSecureOS" width="100%">
-</p>
+<p align="center"><img src="assets/banner/resecureos-banner.svg" alt="ReSecureOS" width="100%"></p>
 
-<h1 align="center">
-  <img src="assets/logo/resecureos-logo.svg" alt="ReSecureOS logo" width="28" valign="middle">
-  ReSecureOS
-</h1>
+# ReSecureOS
 
-<p align="center">
-  <strong>Recover · Acquire · Verify · Resecure</strong>
-</p>
+Linux storage inspection, raw-image acquisition and file recovery research prototype. A modular C++17 core exposes native CLI tools and a Python/Tkinter interface through pybind11.
 
-<p align="center">
-  Linux research prototype for digital forensics, data recovery,
-  forensic acquisition, and secure storage sanitization.
-</p>
+[![Linux CI](https://github.com/sanyampat/ReSecureOS/actions/workflows/ci.yml/badge.svg)](https://github.com/sanyampat/ReSecureOS/actions/workflows/ci.yml)
+![C++17](https://img.shields.io/badge/C%2B%2B-17-blue)
+![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
 
-<p align="center">
+> **Research prototype, not a certified forensic or sanitization tool.** Sanitization execution is deliberately disabled in the hardened engine. Do not use legacy binaries or backend implementations to erase physical devices.
 
-![Linux](https://img.shields.io/badge/Platform-Linux-orange?style=for-the-badge)
-![C++17](https://img.shields.io/badge/C%2B%2B-17-blue?style=for-the-badge)
-![Python](https://img.shields.io/badge/Python-3-yellow?style=for-the-badge)
-![CMake](https://img.shields.io/badge/Build-CMake-064F8C?style=for-the-badge)
-![OpenSSL](https://img.shields.io/badge/Crypto-OpenSSL-red?style=for-the-badge)
-![Status](https://img.shields.io/badge/Status-Active%20Development-green?style=for-the-badge)
+## Releases
 
-</p>
+See [releases](https://github.com/sanyampat/ReSecureOS/releases) and the [changelog](CHANGELOG.md). Research previews are intended for evaluation with synthetic inputs, not production or destructive use. For a reproducible build, check out the desired release tag before configuring CMake.
 
----
+## Capabilities
 
-# About
+| Module | Current functionality |
+| --- | --- |
+| Device inspection | Linux device discovery, metadata, capability and mount-state reporting |
+| Acquisition | Streaming raw imaging, SHA-256, exclusive output creation, incomplete-read detection |
+| Recovery | JPEG, PDF and ZIP signature carving from regular raw images, conservative validation and confidence scoring |
+| Extraction | Bounded candidate reads, checked writes, hash metadata and destination collision protection |
+| Sanitization | Capability inspection only; execution blocked pending hardware safety validation |
+| Interfaces | Native CLI applications, Python bindings, Tkinter and optional FLTK UI |
 
-**ReSecureOS** is a Linux-based research prototype designed for
-working with storage devices across the complete forensic lifecycle.
+## Architecture
 
-The project combines:
-
-- Storage device discovery
-- Device metadata inspection
-- Forensic acquisition
-- Disk imaging
-- SHA-256 evidence hashing
-- Deleted-file recovery
-- File carving
-- File validation
-- Confidence scoring
-- Recovered-file classification
-- Capability-driven storage sanitization
-- NVMe sanitization
-- ATA sanitization
-- SCSI sanitization
-- Generic block-level clearing
-- Post-operation verification
-- Evidence manifests
-- Audit information
-- Linux graphical workflows
-
-ReSecureOS is built around a modular **C++17 core** with a
-**Python/Tkinter interface** connected through **pybind11**.
-
-The long-term goal is to provide a portable Linux environment that can
-perform forensic and storage-security operations independently of the
-host operating system.
-
----
-
-# Why ReSecureOS?
-
-Storage devices require different approaches depending on their
-hardware, interface, capabilities, and intended operation.
-
-A conventional one-size-fits-all approach is not appropriate for every
-storage technology.
-
-ReSecureOS therefore follows a **capability-driven architecture**.
-
-```text
-                         Storage Device
-                               │
-                               ▼
-                       Device Discovery
-                               │
-                               ▼
-                       Safety Inspection
-                               │
-                  ┌────────────┴────────────┐
-                  │                         │
-                  ▼                         ▼
-          Forensic Workflow          Sanitization
-                  │                         │
-                  ▼                         ▼
-          Evidence Acquisition      Capability Probe
-                  │                         │
-                  ▼                ┌────────┼────────┐
-              Disk Image           │        │        │
-                  │                ▼        ▼        ▼
-                  ▼              NVMe     ATA      SCSI
-             SHA-256              │        │        │
-                  │                └────────┼────────┘
-                  ▼                         │
-            File Recovery                   ▼
-                  │                   Verification
-                  └──────────┬──────────────┘
-                             │
-                             ▼
-                       Audit / Report
+```mermaid
+flowchart TD
+    UI[Python / Tkinter] --> Bind[pybind11]
+    Bind --> Core[C++17 core]
+    CLI[Native CLI / optional FLTK] --> Core
+    Core --> Device[Device discovery]
+    Core --> Acquire[Acquisition / SHA-256]
+    Core --> Recover[Raw image recovery]
+    Core --> Safety[Sanitization policy: blocked]
+    Device --> Linux[Linux sysfs / device APIs]
+    Acquire --> IO[POSIX I/O / OpenSSL]
+    Recover --> Reader[Bounded POSIX raw reader]
 ```
 
----
+See [architecture and engineering decisions](docs/architecture.md) for implementation details and limitations.
 
-# Core Features
+## Build
 
-## Device Discovery
+Requires Linux, a C++17 compiler, CMake 3.20+, and OpenSSL development headers. Python/pybind11 and FLTK are needed only for their respective interfaces.
 
-ReSecureOS discovers block storage devices through Linux system
-interfaces and provides a unified representation of each device.
+**Arch Linux**
 
-Device information can include:
-
-* Device path
-* Vendor
-* Model
-* Serial number
-* Capacity
-* Logical sector size
-* Physical sector size
-* Rotational state
-* Bus type
-* Media type
-* Mount state
-
-Example:
-
-```text
-Device      : /dev/sdb
-Model       : VMware Virtual Disk
-Serial      : -
-Capacity    : 3.00 GiB
-Bus         : SATA
-Media       : HDD
-Status      : SAFE
+```sh
+sudo pacman -S --needed base-devel git cmake ninja openssl python pybind11 tk
 ```
 
----
+**Debian/Ubuntu**
 
-# Forensic Acquisition
-
-The acquisition subsystem provides controlled disk imaging for
-forensic workflows.
-
-```text
-Source Drive
-     │
-     ▼
-Device Inspection
-     │
-     ▼
-Write Protection
-     │
-     ▼
-Disk Imaging
-     │
-     ▼
-SHA-256 Hash
-     │
-     ▼
-Evidence Manifest
-     │
-     ▼
-Forensic Image
-```
-
-Acquisition metadata can include:
-
-* Source device
-* Device model
-* Serial number
-* Image destination
-* Image size
-* SHA-256 hash
-* Acquisition status
-* Timestamp
-* Write-protection state
-
-The intended workflow is to preserve the original evidence and perform
-subsequent analysis against the acquired image.
-
----
-
-# Data Recovery
-
-ReSecureOS provides a modular recovery pipeline for analyzing disk
-images and identifying potentially recoverable files.
-
-```text
-Disk Image
-    │
-    ▼
-File Carving
-    │
-    ▼
-File Validation
-    │
-    ▼
-Confidence Scoring
-    │
-    ▼
-File Classification
-    │
-    ▼
-Recovered Files
-```
-
-Recovered candidates can contain:
-
-| Field        | Description                             |
-| ------------ | --------------------------------------- |
-| File Type    | Detected file format                    |
-| Start Offset | Location where the candidate begins     |
-| End Offset   | Location where the candidate ends       |
-| Size         | Recovered size                          |
-| Validation   | Whether the candidate passes validation |
-| Confidence   | Recovery confidence level               |
-| Category     | Classification such as Images/Documents |
-| Output Path  | Recovery destination                    |
-| SHA-256      | Hash of the recovered file              |
-
-Example:
-
-```text
-Type        : JPEG
-Size        : 2.0 KB
-Status      : VALID
-Confidence  : MEDIUM
-Category    : Images
-```
-
----
-
-# Secure Storage Sanitization
-
-ReSecureOS contains a capability-driven sanitization architecture
-designed to select an appropriate method based on the storage device.
-
-```text
-                         Target Drive
-                              │
-                              ▼
-                        Safety Checks
-                              │
-                              ▼
-                     Capability Detection
-                              │
-              ┌───────────────┼───────────────┐
-              │               │               │
-              ▼               ▼               ▼
-            NVMe             ATA             SCSI
-              │               │               │
-              ▼               ▼               ▼
-        NVMe Sanitizer   ATA Sanitizer   SCSI Sanitizer
-              │               │               │
-              └───────────────┼───────────────┘
-                              │
-                              ▼
-                         Verification
-                              │
-                              ▼
-                         Audit Result
-```
-
-Supported sanitizer architecture includes:
-
-* NVMe sanitization
-* ATA sanitization / secure erase mechanisms
-* SCSI sanitization
-* Generic block-level clearing
-
-The system should not assume that every device supports the same
-sanitization mechanism.
-
----
-
-# Sanitization Assurance
-
-ReSecureOS distinguishes between different levels of sanitization
-assurance.
-
-### CLEAR
-
-A logical sanitization operation such as block-level overwriting.
-
-### PURGE
-
-A stronger device-level sanitization mechanism intended to provide
-greater protection against recovery.
-
-ReSecureOS does **not** claim PURGE simply because a command was issued.
-
-The reported result should be based on:
-
-* Device capabilities
-* Sanitization method
-* Command result
-* Verification evidence
-* Device-specific behavior
-
-This distinction is important when working with SSDs and other
-storage technologies where logical overwriting may not address every
-physical storage location.
-
----
-
-# Verification
-
-Verification is implemented as a separate subsystem.
-
-For logical CLEAR operations, the current implementation uses
-randomized read-back sampling.
-
-```text
-Sanitization
-     │
-     ▼
-Verification
-     │
- ┌───┴───┐
- │       │
- ▼       ▼
-PASS    FAIL
- │       │
- ▼       ▼
-Done    Report
-```
-
-The verification layer supports direct I/O where available and can
-fall back to buffered reads where required by the environment.
-
-Verification results can include:
-
-* Verification status
-* Verification method
-* Number of samples checked
-* Errors encountered
-* Operation duration
-
----
-
-# Sanitization Results & Audit Information
-
-Every sanitization operation produces a structured result rather than
-simply returning a success/failure value.
-
-Example:
-
-```text
-Device          : /dev/sdb
-Bus             : SATA
-Media           : SATA HDD
-Vendor          : Example Vendor
-Model           : Example Drive
-Serial          : XXXXX
-Capacity        : 3221225472 bytes
-
-Method          : Generic Block Clear
-Assurance       : CLEAR
-
-Wipe            : PASS
-Verification    : PASS
-Samples Checked : 1000
-
-Status          : SUCCESS
-```
-
-This result model provides the foundation for future:
-
-* Sanitization certificates
-* Audit reports
-* Evidence logs
-* Compliance-oriented documentation
-
----
-
-# User Interface
-
-ReSecureOS currently includes a lightweight Linux GUI built with
-Python/Tkinter.
-
-The interface is designed around the major workflows:
-
-```text
-┌─────────────────────────────────────────┐
-│              ReSecureOS                 │
-├─────────────────────────────────────────┤
-│                                         │
-│  Devices                                │
-│  Acquisition                            │
-│  Recovery                               │
-│  Sanitization                           │
-│  Verification                           │
-│  Reports                                │
-│                                         │
-└─────────────────────────────────────────┘
-```
-
----
-
-# Screenshots
-
-## Device Management
-
-![ReSecureOS Device Management](assets/screenshots/devices.png)
-
-The device interface provides a centralized view of detected storage
-devices and their relevant metadata.
-
----
-
-## Forensic Acquisition
-
-![ReSecureOS Forensic Acquisition](assets/screenshots/acquisition.png)
-
-The acquisition interface provides the workflow for selecting a source
-device, configuring an acquisition destination, and performing
-forensic imaging.
-
----
-
-## Data Recovery
-
-![ReSecureOS Data Recovery](assets/screenshots/recovery.png)
-
-The recovery interface provides access to file carving, validation,
-confidence scoring, classification, and recovered-file output.
-
----
-
-## Secure Sanitization
-
-![ReSecureOS Sanitization](assets/screenshots/sanitization.png)
-
-The sanitization interface provides device inspection, safety checks,
-method selection, sanitization execution, and result reporting.
-
----
-
-# Architecture
-
-ReSecureOS is divided into independent modules.
-
-```text
-                    ┌──────────────────────┐
-                    │      ReSecureOS      │
-                    └──────────┬───────────┘
-                               │
-       ┌───────────────────────┼───────────────────────┐
-       │                       │                       │
-       ▼                       ▼                       ▼
-┌─────────────┐        ┌─────────────┐        ┌─────────────┐
-│   Device    │        │ Acquisition │        │   Recovery  │
-│   Layer     │        │    Layer    │        │    Layer    │
-├─────────────┤        ├─────────────┤        ├─────────────┤
-│ Discovery   │        │ Imaging     │        │ Carving     │
-│ Metadata    │        │ Hashing     │        │ Validation  │
-│ Bus Detect  │        │ Write Prot. │        │ Confidence  │
-└──────┬──────┘        └──────┬──────┘        │ Classifier  │
-       │                      │               └──────┬──────┘
-       └──────────────────────┼──────────────────────┘
-                              │
-                              ▼
-                    ┌─────────────────────┐
-                    │   Sanitization      │
-                    │      Engine         │
-                    ├─────────────────────┤
-                    │ Capability Probe    │
-                    │ NVMe                │
-                    │ ATA                 │
-                    │ SCSI                │
-                    │ Generic Clear       │
-                    └──────────┬──────────┘
-                               │
-                               ▼
-                    ┌─────────────────────┐
-                    │    Verification     │
-                    └──────────┬──────────┘
-                               │
-                               ▼
-                    ┌─────────────────────┐
-                    │   UI / CLI / Audit  │
-                    └─────────────────────┘
-```
-
----
-
-# Project Structure
-
-```text
-ReSecureOS/
-│
-├── UI/
-│   ├── ui.py
-│   └── sanitizer_ui.cpp
-│
-├── acquisition/
-│   ├── AcquisitionManager.cpp
-│   ├── AcquisitionManager.h
-│   ├── DiskImager.cpp
-│   ├── DiskImager.h
-│   ├── HashEngine.cpp
-│   ├── HashEngine.h
-│   ├── WriteProtection.cpp
-│   └── WriteProtection.h
-│
-├── apps/
-│   ├── acquisition-test/
-│   ├── device-test/
-│   ├── recovery-test/
-│   └── sanitizer/
-│
-├── assets/
-│   ├── banner/
-│   │   └── resecureos-banner.svg
-│   ├── logo/
-│   │   └── resecureos-logo.svg
-│   └── screenshots/
-│       ├── acquisition.png
-│       ├── devices.png
-│       ├── recovery.png
-│       └── sanitization.png
-│
-├── device/
-│   ├── DriveInfo.h
-│   ├── DriveManager.cpp
-│   └── DriveManager.h
-│
-├── recovery/
-│   ├── FileCarver.cpp
-│   ├── FileCarver.h
-│   ├── FileValidator.cpp
-│   ├── FileValidator.h
-│   ├── ConfidenceScorer.cpp
-│   ├── ConfidenceScorer.h
-│   ├── FileClassifier.cpp
-│   ├── FileClassifier.h
-│   └── RecoveredFile.h
-│
-├── sanitization/
-│   ├── SanitizationEngine.cpp
-│   ├── SanitizationEngine.h
-│   ├── DeviceCapabilityProbe.cpp
-│   ├── DeviceCapabilityProbe.h
-│   ├── DeviceCapabilities.h
-│   ├── SanitizationResult.h
-│   ├── GenericBlockSanitizer.cpp
-│   ├── GenericBlockSanitizer.h
-│   ├── AtaSanitizer.cpp
-│   ├── AtaSanitizer.h
-│   ├── NvmeSanitizer.cpp
-│   ├── NvmeSanitizer.h
-│   ├── ScsiSanitizer.cpp
-│   ├── ScsiSanitizer.h
-│   ├── Verification.cpp
-│   └── Verification.h
-│
-├── os/
-│   └── launcher/
-│
-├── CMakeLists.txt
-├── README.md
-├── LICENSE
-└── CONTRIBUTING.md
-```
-
----
-
-# Technology Stack
-
-| Technology           | Purpose                             |
-| -------------------- | ----------------------------------- |
-| **Linux**            | Operating system platform           |
-| **C++17**            | Core storage and forensic engine    |
-| **CMake**            | Build system                        |
-| **Python 3**         | GUI/application layer               |
-| **Tkinter**          | Lightweight Linux GUI               |
-| **pybind11**         | Python ↔ C++ bridge                 |
-| **OpenSSL**          | Cryptographic hashing               |
-| **Linux/POSIX APIs** | Raw block-device operations         |
-| **NVMe ioctl**       | NVMe device operations              |
-| **SCSI SG_IO**       | SCSI/ATA passthrough                |
-| **libblkid**         | Block-device/filesystem information |
-| **libudev**          | Device discovery                    |
-| **The Sleuth Kit**   | Filesystem/forensic functionality   |
-
----
-
-# Installation
-
-ReSecureOS is currently developed for Linux.
-
-## Debian / Ubuntu
-
-Install the required dependencies:
-
-```bash
+```sh
 sudo apt update
-
-sudo apt install \
-    build-essential \
-    cmake \
-    git \
-    python3 \
-    python3-dev \
-    python3-tk \
-    pybind11-dev \
-    libssl-dev \
-    libblkid-dev \
-    libudev-dev \
-    pkg-config \
-    libtsk-dev
+sudo apt install build-essential git cmake ninja-build libssl-dev python3-dev python3-tk pybind11-dev
 ```
 
-For the lightweight graphical environment:
-
-```bash
-sudo apt install \
-    xorg \
-    openbox \
-    xterm \
-    xinit
-```
-
----
-
-# Build
-
-Clone the repository:
-
-```bash
+```sh
 git clone https://github.com/sanyampat/ReSecureOS.git
 cd ReSecureOS
+cmake -S . -B build-native -G Ninja -DCMAKE_BUILD_TYPE=Debug -DRESECURE_FLTK=OFF
+cmake --build build-native --parallel 4
+ctest --test-dir build-native --output-on-failure --no-tests=error
 ```
 
-Create the build directory:
+Use `-DRESECURE_PYTHON=OFF` to omit Python bindings, or install FLTK and enable `RESECURE_FLTK` for the optional native GUI. Sleuth Kit is no longer required.
 
-```bash
-mkdir -p build
-cd build
+Launch the Python interface without root privileges:
+
+```sh
+PYTHONPATH="$PWD/build-native/UI" python3 UI/ui.py
 ```
 
-Configure the project:
+The import smoke test does not exercise interactive GUI functionality. Existing screenshots illustrate earlier interface versions and may differ from the hardened build.
 
-```bash
-cmake ..
+## Testing and CI
+
+The regression suite contains 69 checks across four executable suites: acquisition, device safety, recovery output and carving/raw-image I/O. The native build additionally registers a Python import smoke test. The opt-in benchmark build adds a separate smoke test.
+
+```sh
+cmake -S . -B build-sanitized -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DRESECURE_TESTS_ONLY=ON -DRESECURE_TEST_SANITIZERS=ON
+cmake --build build-sanitized --parallel 4
+ctest --test-dir build-sanitized --output-on-failure --no-tests=error
 ```
 
-Build:
+The GitHub Actions workflow builds native applications with GCC and runs regression tests with Clang ASan/UBSan on Ubuntu. Both jobs passed on hardening commit `57c5513`. No sanitizer suppressions were required. Tests are non-destructive; they do not establish hardware safety or forensic compliance. FLTK and interactive GUI behavior are outside CI coverage.
 
-```bash
-cmake --build . -j$(nproc)
-```
+## Measured performance
 
----
+Local Release benchmark on an Intel Core i5-10300H, Arch Linux, GCC 16.2.1 and OpenSSL 4.1.1. Five measured runs per workload after one warm-up.
 
-# Non-destructive regression tests
+| Workload | Median throughput (MiB/s) | Range (MiB/s) |
+| --- | ---: | ---: |
+| SHA-256, 16 MiB | 376.69 | 367.83–426.69 |
+| SHA-256, 64 MiB | 347.74 | 303.61–374.32 |
+| Acquisition, 16 MiB | 319.25 | 310.53–359.49 |
+| Acquisition, 64 MiB | 298.81 | 245.95–306.74 |
 
-After configuring and building the full project, run:
+Peak process RSS: 15,880 KiB (15.51 MiB). All five Release CTest suites passed in 0.63 s.
 
-```bash
-ctest --test-dir build --output-on-failure
-```
+**Scope:** Synthetic regular files on `/tmp` (tmpfs); this is not SSD or physical-device throughput. Acquisition includes `fsync`; output size and SHA-256 are verified outside the timed region. Results are not a controlled comparison against an earlier version.
 
-To test acquisition and hashing independently with only a C++17 compiler and OpenSSL development headers, run from the repository root:
+[Benchmark methodology and raw CSV](docs/benchmarks/README.md).
 
-```bash
-mkdir -p build
-c++ -std=c++17 -Wall -Wextra -Wpedantic -I. \
-    tests/acquisition_tests.cpp acquisition/DiskImager.cpp \
-    acquisition/HashEngine.cpp -lcrypto -o build/acquisition-unit-tests
-./build/acquisition-unit-tests
-```
-
-These tests use temporary regular files only. They never execute a hardware sanitization command. Failed acquisitions may leave partial outputs, which must not be treated as complete evidence. Existing destination paths are refused. Hardware safety and forensic compliance are not established by these tests.
-
----
-
-# Run
-
-From the repository root:
-
-```bash
-PYTHONPATH="$PWD/UI" python3 UI/ui.py
-```
-
----
-
-# Python / C++ Integration
-
-The GUI communicates with the C++ core using `pybind11`.
-
-Test the Python module:
-
-```bash
-PYTHONPATH="$PWD/UI" python3 -c \
-'import cpp_sanitizer; print("ReSecureOS C++ SANITIZER OK")'
-```
-
-Expected output:
+## Repository layout
 
 ```text
-ReSecureOS C++ SANITIZER OK
+acquisition/    Streaming imaging and hashing
+benchmarks/     Synthetic performance harness
+device/         Device discovery and mount snapshots
+recovery/       Raw reader, carving, validation and extraction
+sanitization/   Capability inspection and blocked execution policy
+apps/           Native applications
+UI/             Python interface and bindings
+tests/          Non-destructive regression suites
+docs/           Architecture and benchmark evidence
+.github/        Continuous integration
 ```
 
----
-
-# Safety
-
-ReSecureOS performs operations directly against storage devices.
-
-Some operations are **destructive and irreversible**.
-
-Before performing sanitization:
-
-```bash
-lsblk -o NAME,SIZE,MODEL,SERIAL,TYPE,MOUNTPOINTS
-```
-
-Verify:
-
-* Correct device
-* Correct model
-* Correct serial number
-* Correct capacity
-* Device is not the system disk
-* Partitions are not mounted
-* Device is intended for the operation
-* Correct sanitization method has been selected
-
-### Never assume a device path is safe.
-
-For example:
-
-```text
-/dev/sda
-/dev/sdb
-/dev/nvme0n1
-```
-
-are dynamically assigned by Linux and do not inherently identify a
-particular physical drive.
-
----
-
-# Testing
-
-Storage operations should be tested using:
-
-* Disposable drives
-* Virtual disks
-* Test images
-* Authorized evidence media
-
-A recommended development environment is:
-
-```text
-              QEMU / VMware
-                    │
-                    ▼
-           Disposable Virtual Disk
-                    │
-                    ▼
-                ReSecureOS
-                    │
-                    ▼
-                 Testing
-```
-
-**Never use your operating-system disk for destructive testing.**
-
----
-
-# Development Status
-
-## Implemented
-
-* [x] Storage device discovery
-* [x] Drive metadata abstraction
-* [x] Linux block-device interaction
-* [x] C++17 modular architecture
-* [x] CMake build system
-* [x] Disk imaging
-* [x] SHA-256 hashing
-* [x] Write-protection abstraction
-* [x] File carving
-* [x] File validation
-* [x] Confidence scoring
-* [x] File classification
-* [x] Python/Tkinter GUI
-* [x] Python/C++ pybind11 bridge
-* [x] Capability probing architecture
-* [x] Sanitization result model
-* [x] Generic block sanitization architecture
-* [x] NVMe sanitization architecture
-* [x] ATA sanitization architecture
-* [x] SCSI sanitization architecture
-* [x] Post-operation verification architecture
-* [x] System/mounted-device safety guards
-
-## In Progress
-
-* [ ] Hardware-wide sanitization validation
-* [ ] Improved ATA passthrough compatibility
-* [ ] Improved SCSI capability detection
-* [ ] Device-specific verification strategies
-* [ ] Stronger system-disk/LVM detection
-* [ ] Comprehensive hardware compatibility testing
-* [ ] Automated regression tests
-* [ ] Sanitization certificates
-* [ ] Full forensic audit logging
-* [ ] Bootable Live environment
-* [ ] Hardware compatibility database
-* [ ] Production deployment image
-
----
-
-# Roadmap
-
-## Phase 1 — Core Platform
-
-* [x] Device discovery
-* [x] Device metadata
-* [x] Modular architecture
-* [x] CMake build
-* [x] Linux integration
-
-## Phase 2 — Forensic Acquisition
-
-* [x] Disk imaging
-* [x] SHA-256 hashing
-* [x] Write-protection abstraction
-* [x] Evidence manifest
-* [ ] Extended acquisition logging
-
-## Phase 3 — Recovery
-
-* [x] File carving
-* [x] File validation
-* [x] Confidence scoring
-* [x] File classification
-* [ ] More file signatures
-* [ ] Fragmented-file recovery
-* [ ] Advanced filesystem recovery
-* [ ] Recovery reporting
-
-## Phase 4 — Sanitization
-
-* [x] Sanitization engine
-* [x] Capability detection
-* [x] Device-specific sanitizer architecture
-* [x] Generic block fallback
-* [x] Result/audit structure
-* [ ] ATA command hardening
-* [ ] NVMe hardware validation
-* [ ] SCSI command validation
-* [ ] Media-aware verification
-* [ ] Sanitization certificates
-* [ ] Hardware compatibility testing
-
-## Phase 5 — ReSecureOS Live Environment
-
-* [x] Linux development environment
-* [x] GUI
-* [ ] Bootable ISO
-* [ ] Automatic GUI startup
-* [ ] Offline forensic toolkit
-* [ ] Evidence/audit storage
-* [ ] Automated device classification
-* [ ] Hardware compatibility database
-* [ ] Production-ready deployment image
-
----
-
-# Open Source
-
-ReSecureOS is a publicly visible development project; a redistribution license has not yet been selected.
-
-The project welcomes contributions from:
-
-* Linux developers
-* C++ developers
-* Digital forensics researchers
-* Cybersecurity professionals
-* Storage engineers
-* Security researchers
-* Students
-* Open-source contributors
-
-Potential contribution areas include:
-
-* Storage hardware support
-* Filesystem support
-* Forensic acquisition
-* Recovery algorithms
-* File signatures
-* NVMe support
-* ATA support
-* SCSI support
-* Verification
-* GUI development
-* Testing
-* Documentation
-* Live ISO development
-
----
-
-# Contributing
-
-Create a feature branch:
-
-```bash
-git checkout -b feature/your-feature
-```
-
-Make your changes and test them.
-
-Commit:
-
-```bash
-git add .
-git commit -m "Add: your feature"
-```
-
-Push:
-
-```bash
-git push origin feature/your-feature
-```
-
-Then open a Pull Request.
-
-### Contribution guidelines
-
-* Keep modules separated by responsibility.
-* Prefer modern C++ practices.
-* Avoid destructive operations in automated tests.
-* Use disposable devices for storage testing.
-* Document hardware-specific behavior.
-* Clearly identify experimental functionality.
-* Do not claim sanitization assurance without supporting evidence.
-* Add regression tests where appropriate.
-
----
-
-# Security
-
-If you discover a security vulnerability in ReSecureOS, please avoid
-publicly disclosing sensitive vulnerability details until the issue
-has been investigated.
-
-A dedicated security policy and responsible disclosure process will be
-provided as the project matures.
-
----
-
-# License
-
-A repository license has not yet been selected. Confirm ownership and dependency compatibility before selecting a license.
-
----
-
-# Disclaimer
-
-ReSecureOS is intended for:
-
-* Authorized digital forensics
-* Data recovery
-* Storage research
-* Authorized storage sanitization
-* Cybersecurity research
-* Educational purposes
-
-Sanitization operations can permanently destroy data.
-
-**Only operate on storage devices that you own or have explicit
-authorization to process.**
-
-The developers are not responsible for:
-
-* Data loss
-* Hardware damage
-* Incorrect device selection
-* Misuse of the software
-* Unauthorized data processing
-
----
-
-# Vision
-
-The long-term goal of ReSecureOS is to become a **portable,
-offline storage-forensics and security operating system**.
-
-The planned environment will boot independently from a host operating
-system and provide an integrated workflow for:
-
-```text
-             ┌─────────────────────┐
-             │     ReSecureOS       │
-             └──────────┬──────────┘
-                        │
-        ┌───────────────┼───────────────┐
-        │               │               │
-        ▼               ▼               ▼
-     Acquire         Recover        Resecure
-        │               │               │
-        └───────────────┼───────────────┘
-                        │
-                        ▼
-                    Verify
-                        │
-                        ▼
-                     Report
-```
-
-The ultimate objective is a portable Linux environment that combines
-forensic acquisition, data recovery, storage sanitization,
-verification, and audit capabilities in one platform.
-
----
-
-<p align="center">
-  <img src="assets/logo/resecureos-logo.svg" alt="ReSecureOS logo" width="60">
-</p>
-
-<h3 align="center">Recover. Acquire. Verify. Resecure.</h3>
-
-<p align="center">
-  <strong>Digital Forensics · Data Recovery · Evidence Acquisition · Storage Security · Linux</strong>
-</p>
-
-<p align="center">
-  ⭐ Star the repository if you find the project useful &nbsp;·&nbsp;
-  🐛 Report issues &nbsp;·&nbsp;
-  💡 Propose improvements &nbsp;·&nbsp;
-  🔧 Contribute code &nbsp;·&nbsp;
-  📖 Improve the documentation
-</p>
+## Safety and limitations
+
+- Only process data you are authorized to access. Use synthetic inputs for development.
+- Regular raw images only: no filesystem-aware undelete, virtual-disk containers, split images or fragmented-file reconstruction.
+- Header/footer matches are heuristic, not proof of file validity. ZIP CRC checks, full JPEG decoding and full PDF parsing are not implemented.
+- An incomplete outer scan can return no candidates; the current API does not distinguish that failure from an image with no matches.
+- Failed acquisitions can leave partial outputs. Never treat these as complete evidence. Recovery output directories must be trusted.
+- Mount inspection covers the current namespace only; device ownership, swap, dependency and hardware command scope are not fully established.
+- Do not use this prototype for production evidence handling or destructive hardware operations.
+
+## Contributing and licensing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development checks and [SECURITY.md](SECURITY.md) for reporting safety issues. This repository is publicly visible; a redistribution license has not been selected. Confirm contributor rights and dependency compatibility before choosing one.

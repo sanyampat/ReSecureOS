@@ -1,24 +1,19 @@
 #pragma once
 
 #include "RecoveredFile.h"
-#include <tsk/libtsk.h>
 
 #include <string>
 
 namespace core::recovery {
 
-// Thin, per the spec: takes a validated+scored candidate, assigns a
-// category, streams its bytes out to CASE_DATA in chunks (never loaded
-// whole into RAM), and hashes the written bytes via Sleuthkit's
-// hash engine (streaming SHA-256, no second hashing implementation).
-//
-// Uses TSK's image I/O for faster file extraction.
+// Extracts validated candidates from regular raw image files using bounded
+// streaming I/O and the acquisition module's SHA-256 engine. Existing files
+// are never overwritten. Output directories must be controlled by the caller.
 class FileClassifier {
 public:
     // outputRoot: directory recovered files are streamed into, mirroring
     // the project's CASE_DATA convention. Per the spec's recommendation:
-    // everything scored LOW or above gets written; UNVERIFIED/discarded
-    // candidates are logged but not written, to avoid cluttering CASE_DATA.
+    // only VALID/PARTIAL candidates with a known confidence are written.
     explicit FileClassifier(std::string outputRoot = "CASE_DATA");
     ~FileClassifier();
 
@@ -33,7 +28,6 @@ private:
 
     static FileCategory categoryFor(FileType type);
     static std::string extensionFor(FileType type);
-    std::string computeSha256(const std::string& path) const;
     static std::string currentTimestampUtc();
 };
 
