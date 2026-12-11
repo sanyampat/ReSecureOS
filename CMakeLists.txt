@@ -197,3 +197,14 @@ if(BUILD_TESTING)
     target_link_libraries(recovery-output-tests PRIVATE OpenSSL::Crypto)
     add_test(NAME recovery-output-tests COMMAND recovery-output-tests)
 endif()
+
+if(BUILD_TESTING)
+    add_executable(carving-tests
+        tests/carving_tests.cpp
+        recovery/FileCarver.cpp
+        recovery/FileValidator.cpp
+        recovery/ConfidenceScorer.cpp
+    )
+    target_link_libraries(carving-tests PRIVATE tsk::tsk)
+    add_test(NAME carving-tests COMMAND carving-tests)
+endif()

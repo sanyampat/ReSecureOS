@@ -1047,3 +1047,14 @@ verification, and audit capabilities in one platform.
   🔧 Contribute code &nbsp;·&nbsp;
   📖 Improve the documentation
 </p>
+
+### Recovery validation limitations
+
+Carving retains overlap across read boundaries and bounds candidate ranges to
+available image bytes. JPEG/PDF marker checks and ZIP directory checks are
+heuristics, not proof of decodability or payload integrity. These candidates
+are labeled `PARTIAL` with `LOW` confidence; full format parsing, ZIP CRC
+verification, ZIP64, split archives, fragmented files and incremental PDF
+updates are not supported by this validation stage. An incomplete outer scan
+returns no candidates; the current API cannot distinguish read failure from
+an image with no signatures. Use regular raw image files only.

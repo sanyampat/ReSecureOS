@@ -44,9 +44,6 @@ private:
     uint64_t findZipEnd(TSK_IMG_INFO* imgInfo, uint64_t headerOffset, 
                         uint64_t imageSize) const;
 
-    // Helper: read from TSK image with error handling
-    ssize_t readFromImage(TSK_IMG_INFO* imgInfo, uint64_t offset, 
-                          char* buf, size_t len) const;
 };
 
 } // namespace core::recovery

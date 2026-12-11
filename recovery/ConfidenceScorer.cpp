@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <vector>
+#include <sys/stat.h>
 
 namespace core::recovery {
 
@@ -24,7 +25,11 @@ ConfidenceScorer::~ConfidenceScorer() = default;
 void ConfidenceScorer::score(RecoveredFile& candidate,
                              const std::string& imagePath) const {
     // A CORRUPT candidate has already failed structural validation.
-    if (candidate.validationState == ValidationState::CORRUPT) {
+    struct stat info{};
+    if (candidate.validationState == ValidationState::CORRUPT ||
+        candidate.validationState == ValidationState::UNVERIFIED ||
+        candidate.sourceImagePath != imagePath || candidate.size() == 0 ||
+        stat(imagePath.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) {
         candidate.confidence = ConfidenceLevel::UNVERIFIED;
         return;
     }
@@ -37,7 +42,8 @@ void ConfidenceScorer::score(RecoveredFile& candidate,
         0
     );
 
-    if (!imgInfo) {
+    if (!imgInfo || imgInfo->size <= 0 || candidate.offsetEnd > static_cast<uint64_t>(imgInfo->size)) {
+        if (imgInfo) tsk_img_close(imgInfo);
         candidate.confidence = ConfidenceLevel::UNVERIFIED;
         return;
     }
@@ -72,7 +78,9 @@ void ConfidenceScorer::score(RecoveredFile& candidate,
 
     tsk_img_close(imgInfo);
 
-    if (points >= kMaxPoints) {
+    if (candidate.validationState == ValidationState::PARTIAL) {
+        candidate.confidence = ConfidenceLevel::LOW;
+    } else if (points >= kMaxPoints) {
         candidate.confidence = ConfidenceLevel::HIGH;
     } else if (points == kMaxPoints - 1) {
         candidate.confidence = ConfidenceLevel::MEDIUM;
