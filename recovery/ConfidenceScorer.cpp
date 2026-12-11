@@ -34,11 +34,10 @@ void ConfidenceScorer::score(RecoveredFile& candidate,
         return;
     }
 
-    // Open the normal disk-image file using TSK image-type detection.
-    // TSK_IMG_TYPE_EXTERNAL is not appropriate for a normal image path.
+    // Recovery offsets refer to raw image bytes; avoid virtual-image autodetection.
     TSK_IMG_INFO* imgInfo = tsk_img_open_sing(
         imagePath.c_str(),
-        TSK_IMG_TYPE_DETECT,
+        TSK_IMG_TYPE_RAW,
         0
     );
 

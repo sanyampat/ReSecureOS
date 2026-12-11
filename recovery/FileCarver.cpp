@@ -66,7 +66,7 @@ std::vector<RecoveredFile> FileCarver::scan(const std::string& imagePath) const 
     struct stat info{};
     if (stat(imagePath.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) return candidates;
     std::unique_ptr<TSK_IMG_INFO, decltype(&tsk_img_close)> img(
-        tsk_img_open_sing(imagePath.c_str(), TSK_IMG_TYPE_DETECT, 0), &tsk_img_close);
+        tsk_img_open_sing(imagePath.c_str(), TSK_IMG_TYPE_RAW, 0), &tsk_img_close);
     if (!img || img->size <= 0) return candidates;
     const auto imageSize = static_cast<uint64_t>(img->size);
     std::vector<std::string_view> markers;

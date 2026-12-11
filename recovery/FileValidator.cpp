@@ -26,7 +26,7 @@ void FileValidator::validate(RecoveredFile& candidate, const std::string& imageP
     struct stat info{};
     if (stat(imagePath.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) return;
     std::unique_ptr<TSK_IMG_INFO, decltype(&tsk_img_close)> img(
-        tsk_img_open_sing(imagePath.c_str(), TSK_IMG_TYPE_DETECT, 0), &tsk_img_close);
+        tsk_img_open_sing(imagePath.c_str(), TSK_IMG_TYPE_RAW, 0), &tsk_img_close);
     if (!img || img->size <= 0) return;
     if (candidate.offsetEnd > static_cast<uint64_t>(img->size)) {
         candidate.validationState = ValidationState::CORRUPT;
