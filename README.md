@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  Open-source Linux platform for digital forensics, data recovery,
+  Linux research prototype for digital forensics, data recovery,
   forensic acquisition, and secure storage sanitization.
 </p>
 
@@ -31,7 +31,7 @@
 
 # About
 
-**ReSecureOS** is an open-source Linux-based platform designed for
+**ReSecureOS** is a Linux-based research prototype designed for
 working with storage devices across the complete forensic lifecycle.
 
 The project combines:
@@ -636,8 +636,8 @@ sudo apt install \
 Clone the repository:
 
 ```bash
-git clone https://github.com/sanyampat/dataRecoveryAndSanatization.git
-cd dataRecoveryAndSanatization
+git clone https://github.com/sanyampat/ReSecureOS.git
+cd ReSecureOS
 ```
 
 Create the build directory:
@@ -658,6 +658,28 @@ Build:
 ```bash
 cmake --build . -j$(nproc)
 ```
+
+---
+
+# Non-destructive regression tests
+
+After configuring and building the full project, run:
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+To test acquisition and hashing independently with only a C++17 compiler and OpenSSL development headers, run from the repository root:
+
+```bash
+mkdir -p build
+c++ -std=c++17 -Wall -Wextra -Wpedantic -I. \
+    tests/acquisition_tests.cpp acquisition/DiskImager.cpp \
+    acquisition/HashEngine.cpp -lcrypto -o build/acquisition-unit-tests
+./build/acquisition-unit-tests
+```
+
+These tests use temporary regular files only. They never execute a hardware sanitization command. Failed acquisitions may leave partial outputs, which must not be treated as complete evidence. Existing destination paths are refused. Hardware safety and forensic compliance are not established by these tests.
 
 ---
 
@@ -859,7 +881,7 @@ A recommended development environment is:
 
 # Open Source
 
-ReSecureOS is being developed as an open-source project.
+ReSecureOS is a publicly visible development project; a redistribution license has not yet been selected.
 
 The project welcomes contributions from:
 
@@ -941,10 +963,7 @@ provided as the project matures.
 
 # License
 
-See [`LICENSE`](LICENSE) for the applicable license.
-
-*(Choose and add a `LICENSE` file — e.g. MIT, Apache-2.0, or GPL-3.0 —
-before advertising the project as open source.)*
+A repository license has not yet been selected. Confirm ownership and dependency compatibility before selecting a license.
 
 ---
 
