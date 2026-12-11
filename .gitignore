@@ -20,3 +20,6 @@ __pycache__/
 
 # Local case data; never publish acquired evidence
 /CASE_DATA/
+
+# Locally generated benchmark output (curated CSV lives in docs/)
+/benchmark-results.csv
