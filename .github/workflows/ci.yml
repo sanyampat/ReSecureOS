@@ -1,0 +1,47 @@
+name: Linux build and regression tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Native build (GCC)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ cmake ninja-build libssl-dev libtsk-dev python3-dev pybind11-dev
+      - name: Configure
+        run: cmake -S . -B build-ci -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPython_EXECUTABLE=/usr/bin/python3 -DRESECURE_FLTK=OFF
+      - name: Build applications, bindings and tests
+        run: cmake --build build-ci --parallel 2
+      - name: Run non-destructive tests and Python import smoke check
+        run: ctest --test-dir build-ci --output-on-failure --no-tests=error
+  sanitizers:
+    name: Regression tests (Clang ASan + UBSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build libssl-dev libtsk-dev
+      - name: Configure
+        run: cmake -S . -B build-sanitized -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DRESECURE_TESTS_ONLY=ON -DRESECURE_TEST_SANITIZERS=ON
+      - name: Build regression tests
+        run: cmake --build build-sanitized --parallel 2
+      - name: Run sanitized regression suites
+        run: ctest --test-dir build-sanitized --output-on-failure --no-tests=error

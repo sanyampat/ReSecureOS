@@ -635,84 +635,71 @@ sudo apt install \
 
 ---
 
-# Build
+# Build and regression tests
 
-Clone the repository:
+Use CMake 3.20+ and a C++17 compiler. The default build includes the native
+CLI tools, Python extension, and optional FLTK GUI when detected.
 
 ```bash
 git clone https://github.com/sanyampat/ReSecureOS.git
 cd ReSecureOS
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure --no-tests=error
 ```
 
-Create the build directory:
+On Arch Linux, install dependencies with `sudo pacman -S --needed base-devel cmake openssl sleuthkit python pybind11 tk`.
+Install `fltk` separately for the optional native GUI. On Debian/Ubuntu,
+use the packages listed above. Set `-DRESECURE_PYTHON=OFF` or
+`-DRESECURE_FLTK=OFF` to skip the corresponding GUI component.
+
+## Sanitized regression build
 
 ```bash
-mkdir -p build
-cd build
+cmake -S . -B build-sanitized -DCMAKE_BUILD_TYPE=Debug \
+    -DRESECURE_TESTS_ONLY=ON -DRESECURE_TEST_SANITIZERS=ON
+cmake --build build-sanitized --parallel
+ctest --test-dir build-sanitized --output-on-failure --no-tests=error
 ```
 
-Configure the project:
+The four native suites cover acquisition, device safety, recovery output,
+and carving. Strict compiler warnings are enabled for the regression sources.
+The sanitizer option instruments those sources, not every application.
+All regression tests use synthetic inputs and do not require root or physical
+storage access. The full build also registers a Python extension import check,
+which does not launch the GUI or perform device operations.
 
-```bash
-cmake ..
-```
+Without Sleuth Kit, add `-DRESECURE_CARVING_TESTS=OFF` to a test-only
+configuration. This runs only three suites and is not full validation.
 
-Build:
+GitHub Actions builds the native CLI and Python extension with GCC and runs
+regression tests with both GCC and Clang (the latter with ASan/UBSan).
+The optional FLTK UI is not covered by this workflow. No interactive hardware
+applications are executed by CTest or CI.
 
-```bash
-cmake --build . -j$(nproc)
-```
-
----
-
-# Non-destructive regression tests
-
-After configuring and building the full project, run:
-
-```bash
-ctest --test-dir build --output-on-failure
-```
-
-To test acquisition and hashing independently with only a C++17 compiler and OpenSSL development headers, run from the repository root:
-
-```bash
-mkdir -p build
-c++ -std=c++17 -Wall -Wextra -Wpedantic -I. \
-    tests/acquisition_tests.cpp acquisition/DiskImager.cpp \
-    acquisition/HashEngine.cpp -lcrypto -o build/acquisition-unit-tests
-./build/acquisition-unit-tests
-```
-
-These tests use temporary regular files only. They never execute a hardware sanitization command. Failed acquisitions may leave partial outputs, which must not be treated as complete evidence. Existing destination paths are refused. Hardware safety and forensic compliance are not established by these tests.
+Failed acquisitions may leave partial outputs; do not treat them as complete
+evidence. Hardware safety and forensic compliance are not established by
+these tests.
 
 ---
 
 # Run
 
-From the repository root:
+The Python extension is built into `build/UI`, not the source directory.
+Remove old generated binaries from the checkout before running the GUI.
 
 ```bash
-PYTHONPATH="$PWD/UI" python3 UI/ui.py
+PYTHONPATH="$PWD/build/UI" python3 UI/ui.py
 ```
 
----
-
-# Python / C++ Integration
-
-The GUI communicates with the C++ core using `pybind11`.
-
-Test the Python module:
+Verify the extension loaded from the build directory (without launching the GUI):
 
 ```bash
-PYTHONPATH="$PWD/UI" python3 -c \
-'import cpp_sanitizer; print("ReSecureOS C++ SANITIZER OK")'
+PYTHONPATH="$PWD/build/UI" python3 -c 'import cpp_sanitizer; print(cpp_sanitizer.__file__)'
 ```
 
-Expected output:
-
-```text
-ReSecureOS C++ SANITIZER OK
-```
+Sanitization remains disabled in the hardened engine. Do not use old binaries
+or legacy backend implementations for physical-device sanitization.
 
 ---
 
@@ -817,7 +804,7 @@ A recommended development environment is:
 * [ ] Device-specific verification strategies
 * [ ] Stronger system-disk/LVM detection
 * [ ] Comprehensive hardware compatibility testing
-* [ ] Automated regression tests
+* [x] Automated non-destructive regression tests (four native suites)
 * [ ] Sanitization certificates
 * [ ] Full forensic audit logging
 * [ ] Bootable Live environment

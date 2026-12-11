@@ -1,210 +1,150 @@
-cmake_minimum_required(VERSION 3.15)
-project(SIH_SanitizerOS VERSION 1.0 LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.20)
+project(ReSecureOS VERSION 1.0 LANGUAGES CXX)
 
-# Set C++ standard to C++17
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "ReSecureOS requires Linux system interfaces.")
+endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Include directories for core modules
-# (device/ added directly because apps/device-test/main.cpp does
-#  #include "DriveManager.h" with no path prefix)
-include_directories(${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/device)
-
-# HashEngine (acquisition module) uses OpenSSL's EVP API for SHA-256
-find_package(OpenSSL REQUIRED)
-
-# Sleuth Kit (libtsk) — used throughout recovery/ for image I/O
-# (tsk_img_open_sing / tsk_img_read / tsk_img_close / tsk_error_print).
-# libtsk-dev ships no CMake config package, so locate it manually and wrap
-# it in a proper IMPORTED target: PUBLIC usage requirements on an IMPORTED
-# target (the library file + its include dir) propagate reliably to every
-# executable that links sih_core, which a raw path passed to
-# target_link_libraries does not always do consistently.
-find_library(TSK_LIBRARY NAMES tsk)
-if(NOT TSK_LIBRARY)
-    message(FATAL_ERROR
-        "libtsk not found. Confirm libtsk-dev is installed "
-        "(expected e.g. /usr/lib/x86_64-linux-gnu/libtsk.so).")
-endif()
-
-find_path(TSK_INCLUDE_DIR NAMES tsk/libtsk.h)
-
-add_library(tsk::tsk UNKNOWN IMPORTED)
-set_target_properties(tsk::tsk PROPERTIES
-    IMPORTED_LOCATION "${TSK_LIBRARY}"
-)
-if(TSK_INCLUDE_DIR)
-    set_target_properties(tsk::tsk PROPERTIES
-        INTERFACE_INCLUDE_DIRECTORIES "${TSK_INCLUDE_DIR}"
-    )
-endif()
-
-# Collect all core source files
-set(CORE_SOURCES
-    device/DriveManager.cpp
-    sanitization/SanitizationEngine.cpp
-    sanitization/DeviceCapabilityProbe.cpp
-    sanitization/NvmeSanitizer.cpp
-    sanitization/AtaSanitizer.cpp
-    sanitization/ScsiSanitizer.cpp
-    sanitization/GenericBlockSanitizer.cpp
-    sanitization/Verification.cpp
-    acquisition/HashEngine.cpp
-    acquisition/WriteProtection.cpp
-    acquisition/DiskImager.cpp
-    acquisition/AcquisitionManager.cpp
-    recovery/FileCarver.cpp
-    recovery/FileValidator.cpp
-    recovery/ConfidenceScorer.cpp
-    recovery/FileClassifier.cpp
-)
-
-# Create the core static library
-add_library(sih_core STATIC ${CORE_SOURCES})
-
-set_target_properties(sih_core PROPERTIES
-    POSITION_INDEPENDENT_CODE ON
-)
-
-# sih_core now needs OpenSSL for HashEngine
-target_link_libraries(sih_core PRIVATE OpenSSL::Crypto)
-
-# PUBLIC (not PRIVATE): sih_core is a STATIC library, so it has no link
-# step of its own — TSK only actually gets pulled onto a linker command
-# line when something that needs its symbols (recovery-test) links
-# sih_core. PRIVATE would stop the dependency at sih_core and it would
-# never reach recovery-test's link line at all.
-target_link_libraries(sih_core PUBLIC tsk::tsk)
-
-# Build the device test application
-add_executable(device-test apps/device-test/main.cpp)
-
-# Link the test app against the core library and pthread (often required for system calls)
-target_link_libraries(device-test PRIVATE sih_core pthread)
-
-# Build the hash engine test application
-# NOTE: apps/hashengine-test/main.cpp does not exist in this checkout, so
-# this target is disabled to keep `make` from failing on the whole project.
-# Re-enable once that file is added back.
-# add_executable(hashengine-test apps/hashengine-test/main.cpp)
-# target_link_libraries(hashengine-test PRIVATE sih_core pthread)
-
-# Build the acquisition test application (write-protect -> image -> hash)
-add_executable(acquisition-test apps/acquisition-test/main.cpp)
-target_link_libraries(acquisition-test PRIVATE sih_core pthread)
-
-# Build the sanitizer CLI application (drive picker -> dry-run sanitize)
-add_executable(sanitizer apps/sanitizer/main.cpp)
-target_link_libraries(sanitizer PRIVATE sih_core pthread)
-
-# Build the recovery test application (carve -> validate -> score -> classify)
-add_executable(recovery-test apps/recovery-test/main.cpp)
-target_link_libraries(recovery-test PRIVATE sih_core pthread)
-
-# Sanitizer UI (drive picker -> sanitize selected/all -> confirm -> log).
-# Uses FLTK for a small footprint that's easy to ship inside the live-OS
-# rootfs. Guarded: if FLTK isn't installed yet, the rest of the project
-# still configures and builds.
-#    Debian/Ubuntu: sudo apt install libfltk1.3-dev
-#    Arch:         sudo pacman -S fltk
-find_package(FLTK)
-
-if(FLTK_FOUND)
-
-    add_executable(
-        sanitizer-ui
-        apps/sanitizer-ui/main.cpp
-    )
-
-    target_include_directories(
-        sanitizer-ui
-        PRIVATE
-        /usr/include/cairo
-        ${FLTK_INCLUDE_DIR}
-    )
-
-    target_link_libraries(
-        sanitizer-ui
-        PRIVATE
-        sih_core
-        ${FLTK_LIBRARIES}
-        pthread
-    )
-
-else()
-
-    message(
-        STATUS
-        "FLTK not found - skipping sanitizer-ui target "
-        "(install fltk to build it)"
-    )
-
-endif()
-
-# ------------------------------------------------------------
-# Python C++ Sanitizer Module
-# ------------------------------------------------------------
-
-find_package(Python COMPONENTS Interpreter Development REQUIRED)
-find_package(pybind11 CONFIG REQUIRED)
-
-pybind11_add_module(cpp_sanitizer
-    UI/sanitizer_ui.cpp
-)
-
-target_link_libraries(cpp_sanitizer
-    PRIVATE
-    sih_core
-)
-
-target_include_directories(cpp_sanitizer
-    PRIVATE
-    ${CMAKE_SOURCE_DIR}
-)
-
-set_target_properties(cpp_sanitizer PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY
-    ${CMAKE_SOURCE_DIR}/UI
-)
-
-# Non-destructive regression tests. Do not register interactive hardware apps.
 include(CTest)
-if(BUILD_TESTING)
-    add_executable(acquisition-unit-tests
-        tests/acquisition_tests.cpp
-        acquisition/HashEngine.cpp
-        acquisition/DiskImager.cpp
-    )
-    target_link_libraries(acquisition-unit-tests PRIVATE OpenSSL::Crypto)
-    add_test(NAME acquisition-unit-tests COMMAND acquisition-unit-tests)
+option(RESECURE_TESTS_ONLY "Build regression tests without applications or GUI" OFF)
+option(RESECURE_CARVING_TESTS "Include native Sleuth Kit carving regression tests" ON)
+option(RESECURE_PYTHON "Build the Python extension" ON)
+option(RESECURE_FLTK "Build the optional FLTK UI when available" ON)
+option(RESECURE_TEST_SANITIZERS "Enable ASan and UBSan for regression tests" OFF)
+option(RESECURE_TEST_WERROR "Treat regression-test compiler warnings as errors" ON)
+
+if(RESECURE_TESTS_ONLY AND NOT BUILD_TESTING)
+    message(FATAL_ERROR "RESECURE_TESTS_ONLY requires BUILD_TESTING=ON")
 endif()
 
-if(BUILD_TESTING)
-    add_executable(device-safety-tests
-        tests/device_safety_tests.cpp
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+if(NOT RESECURE_TESTS_ONLY OR (BUILD_TESTING AND RESECURE_CARVING_TESTS))
+    find_library(TSK_LIBRARY NAMES tsk)
+    find_path(TSK_INCLUDE_DIR NAMES tsk/libtsk.h)
+    if(NOT TSK_LIBRARY OR NOT TSK_INCLUDE_DIR)
+        message(FATAL_ERROR "Sleuth Kit library and headers required. Install sleuthkit (Arch) or libtsk-dev (Debian/Ubuntu). For a partial test-only build use -DRESECURE_TESTS_ONLY=ON -DRESECURE_CARVING_TESTS=OFF.")
+    endif()
+    add_library(tsk::tsk UNKNOWN IMPORTED)
+    set_target_properties(tsk::tsk PROPERTIES
+        IMPORTED_LOCATION "${TSK_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${TSK_INCLUDE_DIR}")
+endif()
+
+if(NOT RESECURE_TESTS_ONLY)
+    find_package(Threads REQUIRED)
+    add_library(sih_core STATIC
+        device/DriveManager.cpp
         sanitization/SanitizationEngine.cpp
         sanitization/DeviceCapabilityProbe.cpp
-    )
-    add_test(NAME device-safety-tests COMMAND device-safety-tests)
-endif()
-
-if(BUILD_TESTING)
-    add_executable(recovery-output-tests
-        tests/recovery_output_tests.cpp
-        recovery/FileClassifier.cpp
+        sanitization/NvmeSanitizer.cpp
+        sanitization/AtaSanitizer.cpp
+        sanitization/ScsiSanitizer.cpp
+        sanitization/GenericBlockSanitizer.cpp
+        sanitization/Verification.cpp
         acquisition/HashEngine.cpp
-    )
-    target_link_libraries(recovery-output-tests PRIVATE OpenSSL::Crypto)
-    add_test(NAME recovery-output-tests COMMAND recovery-output-tests)
-endif()
-
-if(BUILD_TESTING)
-    add_executable(carving-tests
-        tests/carving_tests.cpp
+        acquisition/WriteProtection.cpp
+        acquisition/DiskImager.cpp
+        acquisition/AcquisitionManager.cpp
         recovery/FileCarver.cpp
         recovery/FileValidator.cpp
         recovery/ConfidenceScorer.cpp
-    )
-    target_link_libraries(carving-tests PRIVATE tsk::tsk)
-    add_test(NAME carving-tests COMMAND carving-tests)
+        recovery/FileClassifier.cpp)
+    set_target_properties(sih_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(sih_core PUBLIC
+        "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/device")
+    target_link_libraries(sih_core PUBLIC OpenSSL::Crypto tsk::tsk Threads::Threads)
+
+    foreach(app IN ITEMS device-test acquisition-test sanitizer recovery-test)
+        add_executable(${app} apps/${app}/main.cpp)
+        target_link_libraries(${app} PRIVATE sih_core)
+    endforeach()
+
+    if(RESECURE_FLTK)
+        # Prefer the package config (FLTK 1.4); support older FindFLTK too.
+        find_package(FLTK CONFIG QUIET)
+        if(NOT FLTK_FOUND)
+            set(FLTK_SKIP_OPENGL TRUE)
+            set(FLTK_SKIP_FORMS TRUE)
+            set(FLTK_SKIP_IMAGES TRUE)
+            find_package(FLTK QUIET MODULE)
+        endif()
+        if(FLTK_FOUND)
+            add_executable(sanitizer-ui apps/sanitizer-ui/main.cpp)
+            target_link_libraries(sanitizer-ui PRIVATE sih_core)
+            if(TARGET fltk::fltk)
+                target_link_libraries(sanitizer-ui PRIVATE fltk::fltk)
+            elseif(TARGET fltk)
+                target_link_libraries(sanitizer-ui PRIVATE fltk)
+            else()
+                target_include_directories(sanitizer-ui SYSTEM PRIVATE ${FLTK_INCLUDE_DIR})
+                target_link_libraries(sanitizer-ui PRIVATE ${FLTK_LIBRARIES})
+            endif()
+        else()
+            message(STATUS "FLTK unavailable; skipping optional native GUI")
+        endif()
+    endif()
+
+    if(RESECURE_PYTHON)
+        set(PYBIND11_FINDPYTHON ON)
+        find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
+        find_package(pybind11 CONFIG REQUIRED)
+        pybind11_add_module(cpp_sanitizer UI/sanitizer_ui.cpp)
+        target_link_libraries(cpp_sanitizer PRIVATE sih_core)
+        # Keep generated modules outside the checkout to prevent stale imports.
+        set_target_properties(cpp_sanitizer PROPERTIES
+            LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/UI")
+        if(BUILD_TESTING)
+            add_test(NAME python-import-smoke
+                COMMAND "${Python_EXECUTABLE}" -c
+                "import sys; sys.path.insert(0, r'$<TARGET_FILE_DIR:cpp_sanitizer>'); import cpp_sanitizer; print(cpp_sanitizer.__file__)")
+            set_tests_properties(python-import-smoke PROPERTIES TIMEOUT 30)
+        endif()
+    endif()
+endif()
+
+if(BUILD_TESTING)
+    function(add_regression_test name)
+        add_executable(${name} ${ARGN})
+        target_include_directories(${name} PRIVATE "${PROJECT_SOURCE_DIR}")
+        if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+            target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic)
+            if(RESECURE_TEST_WERROR)
+                target_compile_options(${name} PRIVATE -Werror)
+            endif()
+            if(RESECURE_TEST_SANITIZERS)
+                target_compile_options(${name} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
+                target_link_options(${name} PRIVATE -fsanitize=address,undefined)
+            endif()
+        elseif(RESECURE_TEST_SANITIZERS)
+            message(FATAL_ERROR "Regression sanitizers require GCC or Clang")
+        endif()
+        add_test(NAME ${name} COMMAND ${name})
+        set_tests_properties(${name} PROPERTIES TIMEOUT 120 LABELS "regression;non-destructive")
+        if(RESECURE_TEST_SANITIZERS)
+            set_tests_properties(${name} PROPERTIES ENVIRONMENT
+                "ASAN_OPTIONS=halt_on_error=1;UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
+        endif()
+    endfunction()
+
+    # Compile the exact implementation under test with the requested flags.
+    # Interactive hardware applications are deliberately not registered in CTest.
+    add_regression_test(acquisition-unit-tests
+        tests/acquisition_tests.cpp acquisition/HashEngine.cpp acquisition/DiskImager.cpp)
+    target_link_libraries(acquisition-unit-tests PRIVATE OpenSSL::Crypto)
+    add_regression_test(device-safety-tests
+        tests/device_safety_tests.cpp sanitization/SanitizationEngine.cpp sanitization/DeviceCapabilityProbe.cpp)
+    add_regression_test(recovery-output-tests
+        tests/recovery_output_tests.cpp recovery/FileClassifier.cpp acquisition/HashEngine.cpp)
+    target_link_libraries(recovery-output-tests PRIVATE OpenSSL::Crypto)
+    if(RESECURE_CARVING_TESTS)
+        add_regression_test(carving-tests tests/carving_tests.cpp
+            recovery/FileCarver.cpp recovery/FileValidator.cpp recovery/ConfidenceScorer.cpp)
+        target_link_libraries(carving-tests PRIVATE tsk::tsk)
+    else()
+        message(STATUS "Carving regression tests explicitly disabled; suite is incomplete")
+    endif()
 endif()
